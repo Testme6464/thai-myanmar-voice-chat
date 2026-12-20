@@ -5,6 +5,8 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -21,6 +23,7 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private var speechRecognizer: SpeechRecognizer? = null
     private var pendingLang: String? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     companion object {
         private const val REQUEST_RECORD_AUDIO = 1001
@@ -191,16 +194,32 @@ class MainActivity : Activity() {
             "အသံမှတ်တာ အဆင်မပြေပါ။ ထပ်စမ်းကြည့်ပါ။"
     }
 
+    /**
+     * User tapped stop: ask the recognizer to finish and deliver its
+     * final result via onResults/onError. Do NOT cancel/destroy here —
+     * that throws away the words just spoken. A delayed destroy is only
+     * a safety net if no callback ever arrives.
+     */
     private fun stopSpeech() {
+        val recognizer = speechRecognizer ?: return
         try {
-            speechRecognizer?.stopListening()
+            recognizer.stopListening()
         } catch (e: Exception) {
-            // Recognizer already stopped; destroying below is enough.
+            // Already stopped; the delayed destroy below cleans up.
         }
+        mainHandler.postDelayed({
+            if (speechRecognizer === recognizer) destroyRecognizer()
+        }, 4000)
+    }
+
+    /** Immediate teardown for pause/destroy/switching sessions. */
+    private fun cancelSpeech() {
+        mainHandler.removeCallbacksAndMessages(null)
         destroyRecognizer()
     }
 
     private fun destroyRecognizer() {
+        mainHandler.removeCallbacksAndMessages(null)
         try {
             speechRecognizer?.cancel()
         } catch (e: Exception) {
@@ -230,7 +249,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
-        stopSpeech()
+        cancelSpeech()
         if (::webView.isInitialized) webView.onPause()
         super.onPause()
     }
@@ -241,7 +260,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        stopSpeech()
+        cancelSpeech()
         if (::webView.isInitialized) {
             webView.removeJavascriptInterface("AndroidSpeech")
             webView.destroy()
