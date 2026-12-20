@@ -1,0 +1,920 @@
+<!doctype html>
+<html lang="my">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<meta name="description" content="Thai–Myanmar two-way voice conversation translator. မြန်မာ–ထိုင်း အသံဖြင့် ဘာသာပြန် စကားပြောရန်။" />
+<link rel="icon" href="data:," />
+<title>Thai-Myanmar Voice Chat</title>
+<style>
+  :root{
+    color-scheme: light dark;
+    --bg:#eef0f6; --surface:#ffffff; --surface2:#f6f7fb; --ink:#171a26; --muted:#5b6174;
+    --line:#dde1ec; --my:#b45309; --my-strong:#92400e; --my-bg:#fdf3e3; --my-soft:#fbe8c8;
+    --th:#3730a3; --th-strong:#2e2a8f; --th-bg:#eceafd; --th-soft:#d9d4fb;
+    --danger:#b42318; --danger-bg:#fef0ee; --shadow:0 10px 30px rgba(23,26,38,.10);
+    --dock:rgba(255,255,255,.94);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#10121c; --surface:#1a1d2b; --surface2:#222638; --ink:#f2f3f8; --muted:#a7adc2;
+      --line:#30364d; --my:#f5b35c; --my-strong:#f59e0b; --my-bg:#33240f; --my-soft:#4a3413;
+      --th:#a5a0f5; --th-strong:#6366f1; --th-bg:#23204a; --th-soft:#35306e;
+      --danger:#ff9a8f; --danger-bg:#3d1a16; --shadow:0 10px 30px rgba(0,0,0,.45);
+      --dock:rgba(26,29,43,.95);
+    }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:"Noto Sans Myanmar","Pyidaungsu","Myanmar Text","Noto Sans Thai","Thonburi",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    line-height:1.55; -webkit-tap-highlight-color:transparent;
+  }
+  button,input{font:inherit;color:inherit}
+  button{cursor:pointer}
+  button:focus-visible,input:focus-visible{outline:3px solid var(--th);outline-offset:2px}
+  .wrap{max-width:880px;margin:0 auto;padding:14px 14px 24px}
+
+  /* ---------- toolbar ---------- */
+  .toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .status{
+    display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:6px 14px;
+    background:var(--surface);border:1px solid var(--line);border-radius:999px;
+    font-size:14px;font-weight:600;
+  }
+  .status .dot{width:10px;height:10px;border-radius:50%;background:var(--muted);flex:none}
+  .status.listening .dot{background:var(--danger);animation:pulse 1s infinite}
+  .status.speaking .dot{background:var(--th-strong);animation:pulse 1s infinite}
+  .status.busy .dot{background:var(--my-strong);animation:pulse 1s infinite}
+  @keyframes pulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.45);opacity:.55}}
+  @media (prefers-reduced-motion: reduce){.status .dot,.mic.listening{animation:none!important}}
+  .spacer{flex:1}
+  .tool-btn{
+    min-height:44px;padding:8px 14px;border-radius:999px;border:1px solid var(--line);
+    background:var(--surface);font-size:14px;font-weight:600;display:inline-flex;align-items:center;gap:7px;
+  }
+  .tool-btn:active{transform:scale(.97)}
+  .tool-btn[hidden]{display:none}
+  .switch{display:inline-flex;align-items:center;gap:9px;min-height:44px;padding:6px 8px 6px 14px;
+    background:var(--surface);border:1px solid var(--line);border-radius:999px;font-size:14px;font-weight:600;cursor:pointer}
+  .switch input{position:absolute;opacity:0;width:1px;height:1px}
+  .track{width:50px;height:28px;border-radius:999px;background:var(--line);position:relative;flex:none;transition:background .2s}
+  .track::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.3);transition:left .2s}
+  .switch input:checked + .track{background:var(--th-strong)}
+  .switch input:checked + .track::after{left:25px}
+  .switch input:focus-visible + .track{outline:3px solid var(--th);outline-offset:2px}
+
+  .note{
+    margin-top:12px;padding:11px 14px;border-radius:14px;background:var(--surface2);
+    border:1px solid var(--line);font-size:13.5px;color:var(--muted);
+  }
+  .note strong{color:var(--ink)}
+  .alert{
+    margin-top:12px;padding:12px 14px;border-radius:14px;background:var(--danger-bg);
+    border:1px solid var(--danger);color:var(--ink);font-size:15px;
+  }
+  .alert[hidden]{display:none}
+
+  /* ---------- conversation ---------- */
+  .conv{margin-top:16px;display:flex;flex-direction:column;gap:14px;min-height:180px}
+  .empty{
+    background:var(--surface);border:1.5px dashed var(--line);border-radius:20px;
+    padding:28px 20px;text-align:center;
+  }
+  .empty svg{width:74px;height:54px;margin-bottom:8px}
+  .empty h1{font-size:20px;margin:0 0 6px;line-height:1.45}
+  .empty p{margin:4px 0;color:var(--muted);font-size:15px}
+  .steps{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:16px}
+  .step{background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:13.5px;font-weight:600}
+  .step b{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;
+    background:var(--th-strong);color:#fff;font-size:13px;margin-right:6px;vertical-align:-5px}
+
+  .bubble{max-width:88%;border-radius:20px;padding:14px 16px 10px;box-shadow:var(--shadow);border:1px solid var(--line)}
+  .bubble.from-my{align-self:flex-start;background:var(--my-bg);border-bottom-left-radius:6px}
+  .bubble.from-th{align-self:flex-end;background:var(--th-bg);border-bottom-right-radius:6px}
+  .who{font-size:12.5px;font-weight:700;letter-spacing:.02em;text-transform:uppercase}
+  .from-my .who{color:var(--my)} .from-th .who{color:var(--th)}
+  .src{font-size:17px;margin-top:2px;word-break:break-word}
+  .divider{border:none;border-top:1px solid var(--line);margin:10px 0}
+  .dst{font-size:22px;font-weight:700;line-height:1.5;word-break:break-word}
+  .dst.pending{color:var(--muted);font-size:17px;font-weight:600}
+  .dst.failed{color:var(--danger);font-size:16px;font-weight:600}
+  .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .act{
+    min-height:44px;padding:7px 14px;border-radius:999px;border:1px solid var(--line);
+    background:var(--surface);font-size:14px;font-weight:700;display:inline-flex;align-items:center;gap:7px;
+  }
+  .act svg{width:18px;height:18px;flex:none}
+  .act.primary-my{background:var(--my-strong);border-color:var(--my-strong);color:#fff}
+  .act.primary-th{background:var(--th-strong);border-color:var(--th-strong);color:#fff}
+  .act:active{transform:scale(.96)}
+
+  /* ---------- phrases ---------- */
+  .phrases{margin-top:26px}
+  .phrases h2{font-size:18px;margin:0 0 4px}
+  .phrases .sub{color:var(--muted);font-size:14px;margin:0 0 12px}
+  .phrase-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}
+  .phrase{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:12px 14px}
+  .phrase .p-my{font-size:16.5px;font-weight:700}
+  .phrase .p-th{font-size:16.5px;color:var(--muted);margin-top:1px}
+  .phrase .p-btns{display:flex;gap:8px;margin-top:10px}
+  .phrase .p-btns button{
+    flex:1;min-height:44px;border-radius:11px;font-weight:700;font-size:14.5px;
+    display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid transparent;
+  }
+  .phrase .p-btns svg{width:17px;height:17px}
+  .say-th{background:var(--th-soft);color:var(--ink)}
+  .say-my{background:var(--my-soft);color:var(--ink)}
+  .phrase .p-btns button:active{transform:scale(.96)}
+
+  footer{margin-top:26px;color:var(--muted);font-size:13px;text-align:center;line-height:1.7}
+
+  /* ---------- dock ---------- */
+  .dock{
+    position:sticky;bottom:0;z-index:20;margin-top:22px;
+    background:var(--dock);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+    border-top:1px solid var(--line);
+    padding:10px 12px calc(12px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
+  }
+  .dock-inner{max-width:880px;margin:0 auto}
+  .live{
+    display:none;margin-bottom:10px;padding:10px 14px;border-radius:14px;
+    background:var(--surface2);border:1px solid var(--line);font-size:17px;min-height:48px;
+  }
+  .live.on{display:block}
+  .live .live-who{font-size:12.5px;font-weight:700;text-transform:uppercase;display:block}
+  .live.my .live-who{color:var(--my)} .live.th .live-who{color:var(--th)}
+  .type-row{display:flex;gap:8px;margin-bottom:10px}
+  .dir-btn{
+    flex:none;min-height:52px;padding:6px 10px;border-radius:14px;border:1px solid var(--line);
+    background:var(--surface);font-weight:800;font-size:14px;line-height:1.3;min-width:86px;
+  }
+  .dir-btn small{display:block;font-weight:600;color:var(--muted);font-size:11px}
+  #typeInput{
+    flex:1;min-width:0;min-height:52px;padding:10px 14px;border-radius:14px;
+    border:1.5px solid var(--line);background:var(--surface);font-size:17px;
+  }
+  #typeInput::placeholder{color:var(--muted);font-size:15px}
+  .send-btn{
+    flex:none;min-height:52px;min-width:64px;padding:8px 14px;border-radius:14px;border:none;
+    background:var(--th-strong);color:#fff;font-weight:800;font-size:15px;
+  }
+  .send-btn:active{transform:scale(.96)}
+  .mics{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .mic{
+    min-height:92px;border:none;border-radius:20px;color:#fff;padding:12px 10px;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+    box-shadow:var(--shadow);touch-action:manipulation;
+  }
+  .mic svg{width:34px;height:34px}
+  .mic .lang{font-size:21px;font-weight:800;line-height:1.35}
+  .mic .hint{font-size:13px;opacity:.92}
+  .mic-my{background:linear-gradient(150deg,#d97706,#92400e)}
+  .mic-th{background:linear-gradient(150deg,#4f46e5,#2e2a8f)}
+  .mic:active{transform:scale(.98)}
+  .mic.listening{animation:micpulse 1.1s infinite;outline:4px solid var(--danger);outline-offset:-4px}
+  @keyframes micpulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.3)}}
+  .mic[disabled]{opacity:.55}
+  @media (max-width:560px){
+    .toolbar{gap:6px}
+    .spacer{display:none}
+    .status{flex:1;justify-content:center;font-size:13.5px;padding:6px 8px}
+    #clearBtn{order:2;font-size:13.5px;padding:8px 10px}
+    .switch{order:3;width:100%;justify-content:space-between;font-size:13.5px}
+    .empty h1{font-size:18px}
+    .empty{padding:20px 14px}
+  }
+  @media (max-width:420px){
+    .bubble{max-width:94%}
+    .mic{min-height:86px}.mic .lang{font-size:19px}
+    .dir-btn{min-width:76px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="toolbar">
+    <span class="status" id="status" role="status"><span class="dot"></span><span id="statusText">အသင့်ဖြစ်ပါပြီ · พร้อม</span></span>
+    <span class="spacer"></span>
+    <button class="tool-btn" id="stopBtn" hidden>■ အသံရပ်ရန် · หยุดเสียง</button>
+    <label class="switch">
+      <span>အသံအလိုအလျောက်ဖွင့်<br><small style="color:var(--muted);font-weight:600">เล่นเสียงอัตโนมัติ</small></span>
+      <input type="checkbox" id="autoSpeak" checked />
+      <span class="track" aria-hidden="true"></span>
+    </label>
+    <button class="tool-btn" id="clearBtn">စကားဝိုင်းရှင်းရန် · ล้าง</button>
+  </div>
+
+  <div class="note" id="note">
+    <strong>မှတ်ချက်:</strong> မိုက်ခရိုဖုန်းဖြင့် ပြောရန် Chrome browser တွင် ဖွင့်ပြီး မိုက်ခရိုဖုန်း ခွင့်ပြုချက် (Allow) ပေးထားရန် နှင့် အင်တာနက် ဖွင့်ထားရန် လိုအပ်ပါသည်။
+    မိုက်ခရိုဖုန်း သုံး၍မရပါက အောက်တွင် စာရိုက်ပြီး ဘာသာပြန်နိုင်ပါသည်။
+    <br><span lang="th">หมายเหตุ: ใช้ไมโครโฟนได้ดีที่สุดใน Chrome โปรดอนุญาตไมโครโฟนและเปิดอินเทอร์เน็ต หากใช้ไมค์ไม่ได้ พิมพ์ข้อความด้านล่างแทนได้</span>
+  </div>
+
+  <div class="alert" id="alert" role="alert" hidden></div>
+
+  <section class="conv" id="conv" aria-live="polite" aria-label="စကားဝိုင်း · บทสนทนา">
+    <div class="empty" id="empty">
+      <svg viewBox="0 0 74 54" aria-hidden="true">
+        <rect x="2" y="4" width="42" height="30" rx="10" fill="var(--my-soft)"/>
+        <path d="M12 34 L12 46 L26 34 Z" fill="var(--my-soft)"/>
+        <rect x="30" y="20" width="42" height="30" rx="10" fill="var(--th-soft)"/>
+        <path d="M62 50 L62 38 L48 50 Z" fill="var(--th-soft)"/>
+        <circle cx="15" cy="19" r="3.4" fill="var(--my-strong)"/><circle cx="24" cy="19" r="3.4" fill="var(--my-strong)"/><circle cx="33" cy="19" r="3.4" fill="var(--my-strong)"/>
+        <circle cx="43" cy="35" r="3.4" fill="var(--th-strong)"/><circle cx="52" cy="35" r="3.4" fill="var(--th-strong)"/><circle cx="61" cy="35" r="3.4" fill="var(--th-strong)"/>
+      </svg>
+      <h1>မြန်မာ ⇄ ထိုင်း အသံဖြင့် စကားပြောပါ<br><span lang="th">พูดคุยภาษาไทย ⇄ พม่า ด้วยเสียง</span></h1>
+      <p>အောက်က ခလုတ်ကြီးကို နှိပ်ပြီး ပြောလိုက်ပါ — ဘာသာပြန်ပြီး အသံထွက် ဖတ်ပြပါမည်။</p>
+      <p lang="th">แตะปุ่มใหญ่ด้านล่างแล้วพูด — จะแปลและอ่านออกเสียงให้ทันที</p>
+      <div class="steps">
+        <span class="step"><b>1</b>ဘာသာစကား ရွေးပါ</span>
+        <span class="step"><b>2</b>ပြောပါ</span>
+        <span class="step"><b>3</b>နားထောင်ပါ</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="phrases" aria-label="အသုံးများသော စကားစုများ">
+    <h2>အသုံးများသော စကားစုများ · <span lang="th">ประโยคที่ใช้บ่อย</span></h2>
+    <p class="sub">နှိပ်လိုက်လျှင် အသံထွက် ဖတ်ပြပါမည် · <span lang="th">แตะเพื่อฟังเสียง</span></p>
+    <div class="phrase-grid" id="phraseGrid"></div>
+  </section>
+
+  <footer>
+    ဘာသာပြန်ခြင်းနှင့် အသံဖွင့်ခြင်းအတွက် အင်တာနက် လိုအပ်ပါသည်။ စကားဝိုင်းမှတ်တမ်းကို ဒီဖုန်းထဲမှာပဲ သိမ်းထားပါသည် — အကောင့်ဝင်ရန် မလိုပါ။<br>
+    <span lang="th">ต้องใช้อินเทอร์เน็ตสำหรับการแปลและเสียง ประวัติการสนทนาเก็บไว้ในเครื่องนี้เท่านั้น ไม่ต้องเข้าสู่ระบบ</span><br>
+    <button class="tool-btn" id="downloadBtn" style="margin-top:8px">HTML ဖိုင် ရယူရန် (APK အတွက်) · ดาวน์โหลดไฟล์ HTML</button>
+  </footer>
+</div>
+
+<div class="dock">
+  <div class="dock-inner">
+    <div class="live" id="live"><span class="live-who" id="liveWho"></span><span id="liveText"></span></div>
+
+    <form class="type-row" id="typeForm">
+      <button type="button" class="dir-btn" id="dirBtn" aria-label="ဘာသာပြန် ဦးတည်ချက် ပြောင်းရန်">မြန်မာ → ไทย<small>နှိပ်၍ ပြောင်းရန် · แตะเพื่อสลับ</small></button>
+      <input id="typeInput" type="text" autocomplete="off" enterkeyhint="send"
+             placeholder="စာရိုက်ပါ… · พิมพ์ข้อความ…" aria-label="စာရိုက်ရန် · พิมพ์ข้อความ" />
+      <button type="submit" class="send-btn">ပြန်ရန်<br><small style="font-weight:600">แปล</small></button>
+    </form>
+
+    <div class="mics">
+      <button class="mic mic-my" id="micMy" aria-label="မြန်မာလို ပြောရန်">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+        <span class="lang">မြန်မာ</span>
+        <span class="hint" id="hintMy">နှိပ်ပြီး ပြောပါ</span>
+      </button>
+      <button class="mic mic-th" id="micTh" aria-label="พูดภาษาไทย">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+        <span class="lang" lang="th">ไทย</span>
+        <span class="hint" id="hintTh" lang="th">แตะแล้วพูด</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+"use strict";
+var $ = function(id){ return document.getElementById(id); };
+var conv=$("conv"), empty=$("empty"), statusEl=$("status"), statusText=$("statusText"),
+    alertEl=$("alert"), live=$("live"), liveWho=$("liveWho"), liveText=$("liveText"),
+    micMy=$("micMy"), micTh=$("micTh"), hintMy=$("hintMy"), hintTh=$("hintTh"),
+    autoSpeak=$("autoSpeak"), stopBtn=$("stopBtn"), typeInput=$("typeInput"), dirBtn=$("dirBtn");
+
+var LANG = {
+  my:{code:"my", recog:"my-MM", name:"မြန်မာ", other:"th"},
+  th:{code:"th", recog:"th-TH", name:"ไทย", other:"my"}
+};
+var entries=[];           /* {id, from, to, src, dst, state} state: pending|done|failed */
+var nextId=1;
+var STORAGE_KEY="thai-myanmar-voice-chat-history-v1"; /* saved on this phone only, no account/cloud */
+var typeFrom="my";        /* direction for typed input */
+
+function setStatus(mode, text){
+  statusEl.className = "status" + (mode ? " "+mode : "");
+  statusText.textContent = text;
+}
+function showAlert(msg){
+  if(!msg){ alertEl.hidden=true; alertEl.textContent=""; return; }
+  alertEl.hidden=false; alertEl.textContent=msg;
+  alertEl.scrollIntoView({behavior:"smooth", block:"nearest"});
+}
+function esc(s){
+  return String(s).replace(/[&<>"']/g,function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+  });
+}
+var speakerSvg='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.6 5.4a9 9 0 0 1 0 13.2"/></svg>';
+var copySvg='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+
+/* ================= conversation rendering ================= */
+function renderEntry(e){
+  var el=document.getElementById("entry-"+e.id);
+  if(!el){
+    el=document.createElement("article");
+    el.id="entry-"+e.id;
+    conv.appendChild(el);
+  }
+  el.className="bubble from-"+e.from;
+  var dstHtml;
+  if(e.state==="pending") dstHtml='<div class="dst pending">ဘာသာပြန်နေပါသည်… · กำลังแปล…</div>';
+  else if(e.state==="failed") dstHtml='<div class="dst failed">ဘာသာပြန်၍ မရပါ။ အင်တာနက် စစ်ဆေးပြီး ထပ်ကြိုးစားပါ။<br><span lang="th">แปลไม่สำเร็จ โปรดตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง</span></div>';
+  else dstHtml='<div class="dst" lang="'+e.to+'">'+esc(e.dst)+'</div>';
+
+  var actions="";
+  if(e.state==="done"){
+    actions='<div class="actions">'
+      +'<button class="act primary-'+e.to+'" data-act="speak-dst">'+speakerSvg+esc(LANG[e.to].name)+' အသံဖွင့်ရန်</button>'
+      +'<button class="act" data-act="speak-src">'+speakerSvg+esc(LANG[e.from].name)+'</button>'
+      +'<button class="act" data-act="copy">'+copySvg+'ကူးရန် · คัดลอก</button>'
+      +'</div>';
+  } else if(e.state==="failed"){
+    actions='<div class="actions"><button class="act primary-'+e.to+'" data-act="retry">ထပ်ကြိုးစားရန် · ลองอีกครั้ง</button></div>';
+  }
+  el.innerHTML='<div class="who">'+esc(LANG[e.from].name)+' → '+esc(LANG[e.to].name)+'</div>'
+    +'<div class="src" lang="'+e.from+'">'+esc(e.src)+'</div>'
+    +'<hr class="divider">'+dstHtml+actions;
+
+  var btns=el.querySelectorAll("[data-act]");
+  for(var i=0;i<btns.length;i++){
+    (function(btn){
+      btn.addEventListener("click",function(){
+        var act=btn.getAttribute("data-act");
+        if(act==="speak-dst") speak(e.dst, e.to);
+        else if(act==="speak-src") speak(e.src, e.from);
+        else if(act==="retry") translateEntry(e, true);
+        else if(act==="copy") copyText(e.src+"\n"+e.dst, btn);
+      });
+    })(btns[i]);
+  }
+  return el;
+}
+function saveHistory(){
+  try{
+    var data=entries.slice(-200).map(function(e){
+      return {from:e.from, to:e.to, src:e.src, dst:e.dst,
+              state:e.state==="done"?"done":"failed"};
+    });
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  }catch(err){ /* storage full/blocked: conversation still works for this session */ }
+}
+function loadHistory(){
+  var raw=null;
+  try{ raw=localStorage.getItem(STORAGE_KEY); }catch(err){}
+  if(!raw) return;
+  var data;
+  try{ data=JSON.parse(raw); }catch(err){ return; }
+  if(!data || !data.length) return;
+  if(empty && empty.parentNode) empty.parentNode.removeChild(empty);
+  data.slice(-200).forEach(function(d){
+    if(!d || (d.from!=="my" && d.from!=="th") || !d.src) return;
+    var e={id:nextId++, from:d.from, to:LANG[d.from].other, src:String(d.src),
+           dst:d.dst?String(d.dst):"", state:(d.state==="done"&&d.dst)?"done":"failed"};
+    entries.push(e);
+    renderEntry(e);
+  });
+}
+function addEntry(from, src, knownDst){
+  if(empty && empty.parentNode) empty.parentNode.removeChild(empty);
+  var e={id:nextId++, from:from, to:LANG[from].other, src:src,
+         dst:knownDst||"", state:knownDst?"done":"pending"};
+  entries.push(e);
+  while(entries.length>200){
+    var old=entries.shift();
+    var oldEl=document.getElementById("entry-"+old.id);
+    if(oldEl && oldEl.parentNode) oldEl.parentNode.removeChild(oldEl);
+  }
+  var el=renderEntry(e);
+  saveHistory();
+  el.scrollIntoView({behavior:"smooth", block:"nearest"});
+  return e;
+}
+function copyText(text, btn){
+  function done(){
+    if(!btn) return;
+    var old=btn.innerHTML;
+    btn.textContent="ကူးပြီးပါပြီ ✓";
+    setTimeout(function(){ btn.innerHTML=old; },1600);
+  }
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(done, function(){ fallback(); });
+  } else fallback();
+  function fallback(){
+    var ta=document.createElement("textarea");
+    ta.value=text; ta.style.position="fixed"; ta.style.opacity="0";
+    document.body.appendChild(ta); ta.select();
+    try{ document.execCommand("copy"); done(); }catch(err){}
+    document.body.removeChild(ta);
+  }
+}
+
+/* ================= translation ================= */
+function fetchWithTimeout(url, ms){
+  return new Promise(function(resolve,reject){
+    var ctrl=("AbortController" in window)?new AbortController():null;
+    var timer=setTimeout(function(){ if(ctrl) ctrl.abort(); reject(new Error("timeout")); }, ms||12000);
+    fetch(url, ctrl?{signal:ctrl.signal}:undefined).then(function(r){
+      clearTimeout(timer); resolve(r);
+    }, function(err){ clearTimeout(timer); reject(err); });
+  });
+}
+function translateGtx(text, from, to){
+  var url="https://translate.googleapis.com/translate_a/single?client=gtx&sl="+from+"&tl="+to+"&dt=t&q="+encodeURIComponent(text);
+  return fetchWithTimeout(url).then(function(r){
+    if(!r.ok) throw new Error("gtx "+r.status);
+    return r.json();
+  }).then(function(data){
+    if(!data || !data[0]) throw new Error("gtx empty");
+    var out="";
+    for(var i=0;i<data[0].length;i++){ if(data[0][i] && data[0][i][0]) out+=data[0][i][0]; }
+    out=out.trim();
+    if(!out) throw new Error("gtx blank");
+    return out;
+  });
+}
+function translateMyMemory(text, from, to){
+  var url="https://api.mymemory.translated.net/get?q="+encodeURIComponent(text)+"&langpair="+from+"|"+to;
+  return fetchWithTimeout(url).then(function(r){
+    if(!r.ok) throw new Error("mm "+r.status);
+    return r.json();
+  }).then(function(data){
+    var out=data && data.responseData && data.responseData.translatedText;
+    if(!out || /QUERY LENGTH LIMIT|INVALID|NO QUERY/i.test(out)) throw new Error("mm blank");
+    return String(out).trim();
+  });
+}
+function translateText(text, from, to){
+  return translateGtx(text,from,to).catch(function(){
+    return translateMyMemory(text,from,to);
+  });
+}
+function translateEntry(e, speakAfter){
+  e.state="pending"; renderEntry(e);
+  setStatus("busy","ဘာသာပြန်နေပါသည်… · กำลังแปล…");
+  return translateText(e.src, e.from, e.to).then(function(dst){
+    e.dst=dst; e.state="done"; renderEntry(e); saveHistory();
+    showAlert("");
+    setStatus("","အသင့်ဖြစ်ပါပြီ · พร้อม");
+    document.getElementById("entry-"+e.id).scrollIntoView({behavior:"smooth",block:"nearest"});
+    if(speakAfter && autoSpeak.checked) speak(e.dst, e.to);
+  }).catch(function(){
+    e.state="failed"; renderEntry(e); saveHistory();
+    setStatus("","ဘာသာပြန်၍ မရပါ · แปลไม่สำเร็จ");
+    showAlert("ဘာသာပြန်၍ မရပါ။ အင်တာနက် ချိတ်ဆက်မှု စစ်ဆေးပြီး \"ထပ်ကြိုးစားရန်\" ကို နှိပ်ပါ။ (แปลไม่สำเร็จ โปรดตรวจอินเทอร์เน็ต)");
+  });
+}
+
+/* ================= text-to-speech =================
+   Burmese: online Google Translate TTS first. A device voice is used
+   only when its lang is strictly my-MM / my — ms-MY is Malay, never
+   Myanmar, and must not be used for Burmese.
+   Thai: device th-TH voice if present, else online TTS.          */
+var speechToken=0, currentAudio=null, speaking=false;
+
+function setSpeaking(on){
+  speaking=on;
+  stopBtn.hidden=!on;
+  if(on) setStatus("speaking","အသံဖွင့်နေပါသည်… · กำลังเล่นเสียง…");
+  else if(!recog.active) setStatus("","အသင့်ဖြစ်ပါပြီ · พร้อม");
+}
+function stopSpeaking(){
+  speechToken++;
+  if(currentAudio){ try{ currentAudio.pause(); }catch(e){} currentAudio=null; }
+  if("speechSynthesis" in window){ try{ speechSynthesis.cancel(); }catch(e){} }
+  setSpeaking(false);
+}
+stopBtn.addEventListener("click", stopSpeaking);
+
+function chunkText(text, limit){
+  limit=limit||170;
+  var clean=String(text).replace(/\s+/g," ").trim();
+  if(clean.length<=limit) return clean?[clean]:[];
+  /* sentence-aware split (Myanmar ။ ၊ Thai has no sentence marks) */
+  var parts=clean.match(/[^.!?။၊\n]+[.!?။၊]?/g)||[clean];
+  var chunks=[], cur="";
+  function pushCur(){ if(cur.trim()) chunks.push(cur.trim()); cur=""; }
+  parts.forEach(function(part){
+    part=part.trim();
+    while(part.length>limit){
+      var cut=part.lastIndexOf(" ", limit);
+      if(cut<40) cut=limit;
+      var head=part.slice(0,cut).trim();
+      if(cur && (cur+" "+head).length>limit) pushCur();
+      cur=cur?cur+" "+head:head;
+      pushCur();
+      part=part.slice(cut).trim();
+    }
+    if(!part) return;
+    if(cur && (cur+" "+part).length>limit) pushCur();
+    cur=cur?cur+" "+part:part;
+  });
+  pushCur();
+  return chunks;
+}
+function deviceVoice(lang){
+  if(!("speechSynthesis" in window)) return null;
+  var voices=speechSynthesis.getVoices()||[];
+  var want = lang==="my" ? ["my-mm","my"] : ["th-th","th"];
+  for(var w=0;w<want.length;w++){
+    for(var i=0;i<voices.length;i++){
+      var vl=(voices[i].lang||"").toLowerCase().replace("_","-");
+      if(vl===want[w]) return voices[i];   /* strict match only: ms-my never matches */
+    }
+  }
+  return null;
+}
+if("speechSynthesis" in window && speechSynthesis.onvoiceschanged!==undefined){
+  speechSynthesis.onvoiceschanged=function(){};
+}
+function speakDevice(text, lang, token){
+  return new Promise(function(resolve,reject){
+    var voice=deviceVoice(lang);
+    if(!voice){ reject(new Error("no device voice")); return; }
+    var u=new SpeechSynthesisUtterance(text);
+    u.voice=voice; u.lang=voice.lang; u.rate=0.95;
+    var settled=false;
+    var guard=setTimeout(function(){ finish(true); }, Math.max(6000, text.length*220));
+    function finish(ok){
+      if(settled) return; settled=true; clearTimeout(guard);
+      if(token!==speechToken){ resolve(); return; }
+      ok?resolve():reject(new Error("device tts error"));
+    }
+    u.onend=function(){ finish(true); };
+    u.onerror=function(ev){
+      if(ev && (ev.error==="canceled"||ev.error==="interrupted")) finish(true);
+      else finish(false);
+    };
+    speechSynthesis.speak(u);
+  });
+}
+function speakOnlineChunk(chunk, lang, token){
+  return new Promise(function(resolve,reject){
+    var url="https://translate.google.com/translate_tts?ie=UTF-8&tl="+lang+"&client=tw-ob&q="+encodeURIComponent(chunk);
+    var audio=new Audio(url);
+    currentAudio=audio;
+    var settled=false;
+    var guard=setTimeout(function(){ finish(false); }, 20000);
+    function finish(ok){
+      if(settled) return; settled=true; clearTimeout(guard);
+      if(currentAudio===audio) currentAudio=null;
+      if(token!==speechToken){ resolve(); return; }
+      ok?resolve():reject(new Error("online tts error"));
+    }
+    audio.onended=function(){ finish(true); };
+    audio.onerror=function(){ finish(false); };
+    var p=audio.play();
+    if(p && p.catch) p.catch(function(){ finish(false); });
+  });
+}
+function speakOnline(text, lang, token){
+  var chunks=chunkText(text,170);
+  var chain=Promise.resolve();
+  chunks.forEach(function(chunk){
+    chain=chain.then(function(){
+      if(token!==speechToken) return;
+      return speakOnlineChunk(chunk,lang,token);
+    });
+  });
+  return chain;
+}
+function speak(text, lang){
+  text=String(text||"").trim();
+  if(!text) return Promise.resolve();
+  stopSpeaking();
+  var token=++speechToken;
+  setSpeaking(true);
+  var attempt;
+  if(lang==="my"){
+    attempt=speakOnline(text,"my",token).catch(function(){
+      if(token!==speechToken) return;
+      return speakDevice(text,"my",token);   /* only a strict my-MM voice */
+    });
+  } else {
+    attempt=speakDevice(text,"th",token).catch(function(){
+      if(token!==speechToken) return;
+      return speakOnline(text,"th",token);
+    });
+  }
+  return attempt.then(function(){
+    if(token===speechToken) setSpeaking(false);
+  }).catch(function(){
+    if(token===speechToken){
+      setSpeaking(false);
+      showAlert("အသံဖွင့်၍ မရပါ။ အင်တာနက် ချိတ်ဆက်မှု စစ်ဆေးပြီး ထပ်ကြိုးစားပါ။ (เล่นเสียงไม่สำเร็จ โปรดตรวจอินเทอร์เน็ต)");
+    }
+  });
+}
+
+/* ================= speech recognition ================= */
+var SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+var recog={instance:null, active:false, native:false, lang:null, finalText:"", handled:false, switchTo:null};
+
+/* Android WebView (APK) has no webkitSpeechRecognition, so the native
+   side exposes window.AndroidSpeech and calls back into the page:
+     AndroidSpeech.start('my-MM'|'th-TH') / AndroidSpeech.stop()
+     window.__onSpeechPartial(text)  interim transcript
+     window.__onSpeechResult(text)   final transcript
+     window.__onSpeechError(message) failure                        */
+function hasNativeSpeech(){
+  return !!(window.AndroidSpeech && typeof window.AndroidSpeech.start==="function");
+}
+function endNativeListening(){
+  var lang=recog.lang;
+  recog.active=false; recog.native=false; recog.lang=null; recog.switchTo=null;
+  setListeningUI(null);
+  return lang;
+}
+window.__onSpeechPartial=function(text){
+  if(!recog.active || !recog.native) return;
+  var t=String(text||"").trim();
+  if(t) liveText.textContent=t;
+};
+window.__onSpeechResult=function(text){
+  if(!recog.active || !recog.native) return;
+  var lang=endNativeListening();
+  var t=String(text||"").trim();
+  if(t){
+    var e=addEntry(lang, t);
+    translateEntry(e, true);
+  } else {
+    showAlert("အသံ မကြားရပါ။ ဖုန်းနှင့် နီးနီးကပ်ကပ် ရှင်းရှင်းလင်းလင်း ပြောပြီး ထပ်ကြိုးစားပါ၊ သို့မဟုတ် အောက်တွင် စာရိုက်ပါ။ (ไม่ได้ยินเสียง โปรดพูดใกล้ๆ ชัดๆ หรือพิมพ์ข้อความ)");
+    setTypeDirection(lang);
+    setStatus("","အသင့်ဖြစ်ပါပြီ · พร้อม");
+  }
+};
+window.__onSpeechError=function(message){
+  if(!recog.active || !recog.native) return;
+  var lang=endNativeListening();
+  var detail=String(message||"").trim();
+  showAlert("အသံမှတ်သား၍ မရပါ"+(detail?" ("+detail+")":"")+"။ မိုက်ခရိုဖုန်း ခွင့်ပြုချက် ပေးထားခြင်း ရှိမရှိနှင့် အင်တာနက် စစ်ဆေးပြီး ထပ်ကြိုးစားပါ၊ သို့မဟုတ် အောက်တွင် စာရိုက်ပြီး သုံးနိုင်ပါသည်။ (รู้จำเสียงไม่สำเร็จ โปรดตรวจสิทธิ์ไมโครโฟนและอินเทอร์เน็ต หรือพิมพ์ข้อความแทน)");
+  setTypeDirection(lang);
+  setStatus("","အသင့်ဖြစ်ပါပြီ · พร้อม");
+};
+function startNativeListening(lang){
+  stopSpeaking();
+  showAlert("");
+  recog.instance=null; recog.active=true; recog.native=true; recog.lang=lang;
+  recog.finalText=""; recog.handled=false; recog.switchTo=null;
+  setListeningUI(lang);
+  setStatus("listening", lang==="my" ? "နားထောင်နေပါသည်… ပြောပါ" : "กำลังฟัง… พูดได้เลย");
+  try{
+    window.AndroidSpeech.start(LANG[lang].recog);
+  }catch(err){
+    window.__onSpeechError(err && err.message ? err.message : "");
+  }
+}
+function stopNativeListening(){
+  endNativeListening();          /* clear state first so a late callback is ignored */
+  try{ if(window.AndroidSpeech && window.AndroidSpeech.stop) window.AndroidSpeech.stop(); }catch(err){}
+}
+
+function micButton(lang){ return lang==="my"?micMy:micTh; }
+function setListeningUI(lang){
+  [micMy,micTh].forEach(function(b){ b.classList.remove("listening"); });
+  hintMy.textContent="နှိပ်ပြီး ပြောပါ";
+  hintTh.textContent="แตะแล้วพูด";
+  live.className="live";
+  if(lang){
+    micButton(lang).classList.add("listening");
+    if(lang==="my") hintMy.textContent="နားထောင်နေပါသည်… ရပ်ရန် ထပ်နှိပ်ပါ";
+    else hintTh.textContent="กำลังฟัง… แตะอีกครั้งเพื่อหยุด";
+    live.className="live on "+lang;
+    liveWho.textContent = lang==="my" ? "မြန်မာ · နားထောင်နေပါသည်" : "ไทย · กำลังฟัง";
+    liveText.textContent="…";
+  }
+}
+function recogErrorMessage(code, lang){
+  var name=LANG[lang].name;
+  switch(code){
+    case "not-allowed": case "service-not-allowed":
+      return "မိုက်ခရိုဖုန်း ခွင့်ပြုချက် မရပါ။ Chrome တွင် ဖွင့်ပြီး မိုက်ခရိုဖုန်းကို Allow ပေးပါ။ မရပါက အောက်တွင် စာရိုက်ပြီး သုံးနိုင်ပါသည်။ (ไม่ได้รับอนุญาตใช้ไมโครโฟน โปรดเปิดใน Chrome และกดอนุญาต หรือพิมพ์ข้อความแทน)";
+    case "audio-capture":
+      return "မိုက်ခရိုဖုန်း ရှာမတွေ့ပါ သို့မဟုတ် အခြား app က သုံးနေပါသည်။ စာရိုက်ပြီး သုံးနိုင်ပါသည်။ (ไม่พบไมโครโฟน พิมพ์ข้อความแทนได้)";
+    case "no-speech":
+      return "အသံ မကြားရပါ။ ဖုန်းနှင့် နီးနီးကပ်ကပ် ရှင်းရှင်းလင်းလင်း ပြောပြီး ထပ်ကြိုးစားပါ။ (ไม่ได้ยินเสียง โปรดพูดใกล้ๆ ชัดๆ แล้วลองอีกครั้ง)";
+    case "network":
+      return "အသံမှတ်သားရန် အင်တာနက် လိုအပ်ပါသည်။ အင်တာနက် ဖွင့်ပြီး ထပ်ကြိုးစားပါ၊ သို့မဟုတ် စာရိုက်ပါ။ (ต้องใช้อินเทอร์เน็ตสำหรับรู้จำเสียง)";
+    case "language-not-supported":
+      return name+" အသံမှတ်သားခြင်းကို ဤဖုန်းတွင် မပံ့ပိုးပါ။ အောက်တွင် စာရိုက်ပြီး ဘာသာပြန်နိုင်ပါသည်။ (อุปกรณ์นี้ไม่รองรับการรู้จำเสียงภาษานี้ พิมพ์ข้อความแทนได้)";
+    case "aborted":
+      return "";
+    default:
+      return "အသံမှတ်သား၍ မရပါ ("+code+")။ ထပ်ကြိုးစားပါ သို့မဟုတ် အောက်တွင် စာရိုက်ပါ။ (รู้จำเสียงไม่สำเร็จ ลองอีกครั้งหรือพิมพ์ข้อความ)";
+  }
+}
+function startListening(lang){
+  if(recog.active){
+    if(recog.native){
+      var wasSame=(recog.lang===lang);
+      stopNativeListening();      /* tap again = cancel */
+      if(wasSame){
+        setStatus("","အသင့်ဖြစ်ပါပြီ · พร้อม");
+      } else {
+        setTimeout(function(){ startListening(lang); },300);
+      }
+    } else if(recog.lang===lang){ /* tap again = stop and process what we have */
+      try{ recog.instance.stop(); }catch(e){}
+    } else {
+      recog.switchTo=lang;
+      try{ recog.instance.abort(); }catch(e){}
+    }
+    return;
+  }
+  if(hasNativeSpeech()){ startNativeListening(lang); return; }
+  if(!SR){
+    showAlert("ဤ browser / app တွင် အသံမှတ်သားခြင်း မပံ့ပိုးပါ။ Chrome တွင် ဖွင့်သုံးပါ၊ သို့မဟုတ် အောက်တွင် စာရိုက်ပြီး ဘာသာပြန်ပါ။ (เบราว์เซอร์นี้ไม่รองรับการรู้จำเสียง โปรดเปิดใน Chrome หรือพิมพ์ข้อความแทน)");
+    setTypeDirection(lang);
+    typeInput.focus();
+    return;
+  }
+  stopSpeaking();
+  showAlert("");
+  var r;
+  try{ r=new SR(); }catch(e){
+    showAlert(recogErrorMessage("not-allowed",lang));
+    setTypeDirection(lang); typeInput.focus();
+    return;
+  }
+  recog.instance=r; recog.active=true; recog.lang=lang;
+  recog.finalText=""; recog.handled=false; recog.switchTo=null;
+  r.lang=LANG[lang].recog;
+  r.interimResults=true;
+  r.continuous=false;
+  r.maxAlternatives=1;
+
+  r.onstart=function(){
+    setListeningUI(lang);
+    setStatus("listening", lang==="my" ? "နားထောင်နေပါသည်… ပြောပါ" : "กำลังฟัง… พูดได้เลย");
+  };
+  r.onresult=function(ev){
+    var interim="", final="";
+    for(var i=ev.resultIndex;i<ev.results.length;i++){
+      var t=ev.results[i][0].transcript;
+      if(ev.results[i].isFinal) final+=t; else interim+=t;
+    }
+    if(final) recog.finalText+=final;
+    var shown=(recog.finalText+" "+interim).trim();
+    if(shown) liveText.textContent=shown;
+  };
+  r.onerror=function(ev){
+    var msg=recogErrorMessage(ev.error||"", lang);
+    if(msg) showAlert(msg);
+    if(ev.error==="not-allowed"||ev.error==="service-not-allowed"||ev.error==="audio-capture"||ev.error==="language-not-supported"){
+      setTypeDirection(lang);
+    }
+  };
+  r.onend=function(){
+    var text=recog.finalText.trim();
+    var wasLang=recog.lang, switchTo=recog.switchTo;
+    recog.active=false; recog.instance=null; recog.native=false; recog.lang=null; recog.switchTo=null;
+    setListeningUI(null);
+    if(switchTo){ startListening(switchTo); return; }
+    if(text && !recog.handled){
+      recog.handled=true;
+      var e=addEntry(wasLang, text);
+      translateEntry(e, true);
+    } else if(!speaking){
+      setStatus("","အသင့်ဖြစ်ပါပြီ · พร้อม");
+    }
+  };
+  try{ r.start(); }
+  catch(e){
+    recog.active=false; recog.instance=null;
+    setListeningUI(null);
+    showAlert(recogErrorMessage("not-allowed",lang));
+    setTypeDirection(lang); typeInput.focus();
+  }
+}
+micMy.addEventListener("click",function(){ startListening("my"); });
+micTh.addEventListener("click",function(){ startListening("th"); });
+
+/* ================= typed input ================= */
+function setTypeDirection(from){
+  typeFrom=from;
+  dirBtn.innerHTML = from==="my"
+    ? 'မြန်မာ → ไทย<small>နှိပ်၍ ပြောင်းရန် · แตะเพื่อสลับ</small>'
+    : 'ไทย → မြန်မာ<small>နှိပ်၍ ပြောင်းရန် · แตะเพื่อสลับ</small>';
+  typeInput.placeholder = from==="my"
+    ? "စာရိုက်ပါ…"
+    : "พิมพ์…";
+  typeInput.lang = from;
+}
+dirBtn.addEventListener("click",function(){
+  setTypeDirection(typeFrom==="my"?"th":"my");
+  typeInput.focus();
+});
+$("typeForm").addEventListener("submit",function(ev){
+  ev.preventDefault();
+  var text=typeInput.value.trim();
+  if(!text){ typeInput.focus(); return; }
+  typeInput.value="";
+  showAlert("");
+  var e=addEntry(typeFrom, text);
+  translateEntry(e, true);
+});
+setTypeDirection("my");
+
+/* ================= common phrases ================= */
+var PHRASES=[
+  {my:"မင်္ဂလာပါ", th:"สวัสดี"},
+  {my:"ကျေးဇူးတင်ပါတယ်", th:"ขอบคุณ"},
+  {my:"ဘယ်လောက်လဲ", th:"เท่าไหร่"},
+  {my:"အိမ်သာ ဘယ်မှာလဲ", th:"ห้องน้ำอยู่ที่ไหน"},
+  {my:"အကူအညီ လိုပါတယ်", th:"ต้องการความช่วยเหลือ"},
+  {my:"ခဏစောင့်ပါ", th:"รอสักครู่"},
+  {my:"နားမလည်ပါဘူး", th:"ไม่เข้าใจ"},
+  {my:"ဖြည်းဖြည်း ပြောပေးပါ", th:"พูดช้าๆ หน่อย"},
+  {my:"ဟုတ်ကဲ့", th:"ใช่"},
+  {my:"မဟုတ်ပါဘူး", th:"ไม่ใช่"},
+  {my:"ဒါကို လိုချင်ပါတယ်", th:"ต้องการอันนี้"},
+  {my:"သွားတော့မယ်၊ နောက်မှ တွေ့ကြမယ်", th:"ไปก่อนนะ แล้วเจอกัน"}
+];
+var grid=$("phraseGrid");
+PHRASES.forEach(function(p){
+  var card=document.createElement("div");
+  card.className="phrase";
+  card.innerHTML='<div class="p-my" lang="my">'+esc(p.my)+'</div>'
+    +'<div class="p-th" lang="th">'+esc(p.th)+'</div>'
+    +'<div class="p-btns">'
+    +'<button class="say-my" type="button">'+speakerSvg+'မြန်မာ</button>'
+    +'<button class="say-th" type="button" lang="th">'+speakerSvg+'ไทย</button>'
+    +'</div>';
+  var btns=card.querySelectorAll("button");
+  btns[0].addEventListener("click",function(){
+    addEntry("th", p.th, p.my);
+    speak(p.my,"my");
+  });
+  btns[1].addEventListener("click",function(){
+    addEntry("my", p.my, p.th);
+    speak(p.th,"th");
+  });
+  grid.appendChild(card);
+});
+
+/* ================= clear / download ================= */
+var clearBtn=$("clearBtn"), clearArmed=false, clearTimer=null;
+clearBtn.addEventListener("click",function(){
+  if(!entries.length){ showAlert(""); return; }
+  if(!clearArmed){
+    clearArmed=true;
+    clearBtn.textContent="သေချာပါသလား? ထပ်နှိပ်ပါ · แตะอีกครั้งเพื่อยืนยัน";
+    clearTimer=setTimeout(function(){
+      clearArmed=false;
+      clearBtn.textContent="စကားဝိုင်းရှင်းရန် · ล้าง";
+    },3000);
+    return;
+  }
+  clearTimeout(clearTimer); clearArmed=false;
+  clearBtn.textContent="စကားဝိုင်းရှင်းရန် · ล้าง";
+  stopSpeaking();
+  entries=[];
+  try{ localStorage.removeItem(STORAGE_KEY); }catch(err){}
+  conv.innerHTML="";
+  if(empty) conv.appendChild(empty);
+  showAlert("");
+  setStatus("","အသင့်ဖြစ်ပါပြီ · พร้อม");
+  window.scrollTo({top:0,behavior:"smooth"});
+});
+
+$("downloadBtn").addEventListener("click",function(){
+  var clone=document.documentElement.cloneNode(true);
+  var cConv=clone.querySelector("#conv");
+  if(cConv){
+    var bubbles=cConv.querySelectorAll(".bubble");
+    for(var i=0;i<bubbles.length;i++) bubbles[i].parentNode.removeChild(bubbles[i]);
+    if(!cConv.querySelector("#empty") && empty) cConv.appendChild(empty.cloneNode(true));
+  }
+  var cAlert=clone.querySelector("#alert");
+  if(cAlert){ cAlert.hidden=true; cAlert.textContent=""; }
+  var cLive=clone.querySelector("#live");
+  if(cLive) cLive.className="live";
+  var cStatus=clone.querySelector("#statusText");
+  if(cStatus) cStatus.textContent="အသင့်ဖြစ်ပါပြီ · พร้อม";
+  var html="<!doctype html>\n"+clone.outerHTML;
+  var blob=new Blob([html],{type:"text/html;charset=utf-8"});
+  var url=URL.createObjectURL(blob);
+  var a=document.createElement("a");
+  a.href=url; a.download="index.html";
+  document.body.appendChild(a); a.click();
+  document.body.removeChild(a);
+  setTimeout(function(){ URL.revokeObjectURL(url); },4000);
+  setStatus("","HTML ဖိုင် ရယူပြီးပါပြီ · ดาวน์โหลดแล้ว");
+});
+
+if(hasNativeSpeech()){
+  $("note").innerHTML="<strong>မှတ်ချက်:</strong> မိုက်ခရိုဖုန်းဖြင့် ပြောရန် app ကို မိုက်ခရိုဖုန်း ခွင့်ပြုချက် (Allow) ပေးထားရန် နှင့် အင်တာနက် ဖွင့်ထားရန် လိုအပ်ပါသည်။ "
+    +"မိုက်ခရိုဖုန်း သုံး၍မရပါက အောက်တွင် စာရိုက်ပြီး ဘာသာပြန်နိုင်ပါသည်။"
+    +"<br><span lang=\"th\">หมายเหตุ: โปรดอนุญาตไมโครโฟนให้แอปและเปิดอินเทอร์เน็ต หากใช้ไมค์ไม่ได้ พิมพ์ข้อความด้านล่างแทนได้</span>";
+}
+loadHistory();
+if(!SR && !hasNativeSpeech()){
+  setStatus("","စာရိုက်ပြီး သုံးနိုင်ပါသည် · พิมพ์ข้อความได้");
+}
+})();
+</script>
+</body>
+</html>
