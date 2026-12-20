@@ -237,7 +237,8 @@
     </div>
   </section>
 
-  <section class="phrases" aria-label="အသုံးများသော စကားစုများ">
+  <!-- Common phrases hidden for now at the user's request (2026-12-20) -->
+  <section class="phrases" aria-label="အသုံးများသော စကားစုများ" hidden style="display:none">
     <h2>အသုံးများသော စကားစုများ · <span lang="th">ประโยคที่ใช้บ่อย</span></h2>
     <p class="sub">နှိပ်လိုက်လျှင် အသံထွက် ဖတ်ပြပါမည် · <span lang="th">แตะเพื่อฟังเสียง</span></p>
     <div class="phrase-grid" id="phraseGrid"></div>
@@ -447,9 +448,43 @@ function translateMyMemory(text, from, to){
     return String(out).trim();
   });
 }
+function translateClients5(text, from, to){
+  var url="https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl="+from+"&tl="+to+"&q="+encodeURIComponent(text);
+  return fetchWithTimeout(url).then(function(r){
+    if(!r.ok) throw new Error("c5 "+r.status);
+    return r.json();
+  }).then(function(data){
+    function firstString(x){
+      if(typeof x==="string") return x;
+      if(Array.isArray(x)){
+        for(var i=0;i<x.length;i++){ var s=firstString(x[i]); if(s) return s; }
+      }
+      return "";
+    }
+    var out=firstString(data).trim();
+    if(!out) throw new Error("c5 blank");
+    return out;
+  });
+}
+/* A Myanmar->Thai result with no Thai letters (e.g. English "WHO?")
+   is a wrong-language answer from a fallback engine: reject it and
+   try the next engine instead of showing/speaking English. */
+function looksRight(src, dst, to){
+  if(to==="th" && /[က-႟]/.test(src)) return /[฀-๿]/.test(dst);
+  if(to==="my" && /[฀-๿]/.test(src)) return /[က-႟]/.test(dst);
+  return true;
+}
+function checked(promise, text, to){
+  return promise.then(function(dst){
+    if(!looksRight(text, dst, to)) throw new Error("wrong language");
+    return dst;
+  });
+}
 function translateText(text, from, to){
-  return translateGtx(text,from,to).catch(function(){
-    return translateMyMemory(text,from,to);
+  return checked(translateGtx(text,from,to), text, to).catch(function(){
+    return checked(translateClients5(text,from,to), text, to);
+  }).catch(function(){
+    return checked(translateMyMemory(text,from,to), text, to);
   });
 }
 function translateEntry(e, speakAfter){
@@ -611,7 +646,7 @@ function speak(text, lang){
 
 /* ================= speech recognition ================= */
 var SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
-var recog={instance:null, active:false, native:false, lang:null, finalText:"", handled:false, switchTo:null};
+var recog={instance:null, active:false, native:false, lang:null, finalText:"", partialText:"", interimText:"", finishing:false, finishTimer:null, handled:false, switchTo:null};
 
 /* Android WebView (APK) has no webkitSpeechRecognition, so the native
    side exposes window.AndroidSpeech and calls back into the page:
@@ -624,19 +659,22 @@ function hasNativeSpeech(){
 }
 function endNativeListening(){
   var lang=recog.lang;
+  if(recog.finishTimer){ clearTimeout(recog.finishTimer); recog.finishTimer=null; }
   recog.active=false; recog.native=false; recog.lang=null; recog.switchTo=null;
+  recog.finishing=false; recog.partialText="";
   setListeningUI(null);
   return lang;
 }
 window.__onSpeechPartial=function(text){
   if(!recog.active || !recog.native) return;
   var t=String(text||"").trim();
-  if(t) liveText.textContent=t;
+  if(t){ recog.partialText=t; liveText.textContent=t; }
 };
 window.__onSpeechResult=function(text){
   if(!recog.active || !recog.native) return;
+  var partial=recog.partialText;
   var lang=endNativeListening();
-  var t=String(text||"").trim();
+  var t=String(text||"").trim() || partial;
   if(t){
     var e=addEntry(lang, t);
     translateEntry(e, true);
@@ -648,6 +686,9 @@ window.__onSpeechResult=function(text){
 };
 window.__onSpeechError=function(message){
   if(!recog.active || !recog.native) return;
+  /* Words already heard must not vanish: if a partial transcript
+     exists, use it as the final text instead of showing an error. */
+  if(recog.partialText){ window.__onSpeechResult(recog.partialText); return; }
   var lang=endNativeListening();
   var detail=String(message||"").trim();
   showAlert("အသံမှတ်သား၍ မရပါ"+(detail?" ("+detail+")":"")+"။ မိုက်ခရိုဖုန်း ခွင့်ပြုချက် ပေးထားခြင်း ရှိမရှိနှင့် အင်တာနက် စစ်ဆေးပြီး ထပ်ကြိုးစားပါ၊ သို့မဟုတ် အောက်တွင် စာရိုက်ပြီး သုံးနိုင်ပါသည်။ (รู้จำเสียงไม่สำเร็จ โปรดตรวจสิทธิ์ไมโครโฟนและอินเทอร์เน็ต หรือพิมพ์ข้อความแทน)");
@@ -658,7 +699,8 @@ function startNativeListening(lang){
   stopSpeaking();
   showAlert("");
   recog.instance=null; recog.active=true; recog.native=true; recog.lang=lang;
-  recog.finalText=""; recog.handled=false; recog.switchTo=null;
+  recog.finalText=""; recog.partialText=""; recog.finishing=false;
+  recog.handled=false; recog.switchTo=null;
   setListeningUI(lang);
   setStatus("listening", lang==="my" ? "နားထောင်နေပါသည်… ပြောပါ" : "กำลังฟัง… พูดได้เลย");
   try{
@@ -670,6 +712,22 @@ function startNativeListening(lang){
 function stopNativeListening(){
   endNativeListening();          /* clear state first so a late callback is ignored */
   try{ if(window.AndroidSpeech && window.AndroidSpeech.stop) window.AndroidSpeech.stop(); }catch(err){}
+}
+/* Tap again = finish speaking and KEEP the words. Stay active so the
+   native final result is accepted; if it never arrives, fall back to
+   the partial transcript instead of losing the speech. */
+function finishNativeListening(){
+  if(recog.finishing) return;
+  recog.finishing=true;
+  setStatus("busy","စာသားယူနေပါသည်… · กำลังถอดเสียง…");
+  try{ if(window.AndroidSpeech && window.AndroidSpeech.stop) window.AndroidSpeech.stop(); }catch(err){}
+  recog.finishTimer=setTimeout(function(){
+    recog.finishTimer=null;
+    if(recog.active && recog.native){
+      if(recog.partialText) window.__onSpeechResult(recog.partialText);
+      else window.__onSpeechError("");
+    }
+  }, 3000);
 }
 
 function micButton(lang){ return lang==="my"?micMy:micTh; }
@@ -709,11 +767,10 @@ function recogErrorMessage(code, lang){
 function startListening(lang){
   if(recog.active){
     if(recog.native){
-      var wasSame=(recog.lang===lang);
-      stopNativeListening();      /* tap again = cancel */
-      if(wasSame){
-        setStatus("","အသင့်ဖြစ်ပါပြီ · พร้อม");
+      if(recog.lang===lang){
+        finishNativeListening();  /* tap again = stop and process the words */
       } else {
+        stopNativeListening();    /* switch language = cancel current */
         setTimeout(function(){ startListening(lang); },300);
       }
     } else if(recog.lang===lang){ /* tap again = stop and process what we have */
@@ -740,7 +797,7 @@ function startListening(lang){
     return;
   }
   recog.instance=r; recog.active=true; recog.lang=lang;
-  recog.finalText=""; recog.handled=false; recog.switchTo=null;
+  recog.finalText=""; recog.interimText=""; recog.handled=false; recog.switchTo=null;
   r.lang=LANG[lang].recog;
   r.interimResults=true;
   r.continuous=false;
@@ -757,6 +814,7 @@ function startListening(lang){
       if(ev.results[i].isFinal) final+=t; else interim+=t;
     }
     if(final) recog.finalText+=final;
+    recog.interimText=interim;
     var shown=(recog.finalText+" "+interim).trim();
     if(shown) liveText.textContent=shown;
   };
@@ -768,7 +826,7 @@ function startListening(lang){
     }
   };
   r.onend=function(){
-    var text=recog.finalText.trim();
+    var text=(recog.finalText.trim() || recog.interimText.trim());
     var wasLang=recog.lang, switchTo=recog.switchTo;
     recog.active=false; recog.instance=null; recog.native=false; recog.lang=null; recog.switchTo=null;
     setListeningUI(null);
