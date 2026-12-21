@@ -480,7 +480,22 @@ function checked(promise, text, to){
     return dst;
   });
 }
+/* Exact-match fixes for bare words the engines mistranslate
+   (verified 2026-12-21: my->th who-family returns English "WHO?",
+   th->my ใคร returns the WHO organisation, a few polite bare words
+   come back rude or wrong), plus the common phrases so they answer
+   instantly. Keys are whitespace/punctuation-normalised. */
+var FIXED_MY_TH={"မင်္ဂလာပါ": "สวัสดี", "ကျေးဇူးတင်ပါတယ်": "ขอบคุณ", "ဘယ်လောက်လဲ": "เท่าไหร่", "အိမ်သာဘယ်မှာလဲ": "ห้องน้ำอยู่ที่ไหน", "အကူအညီလိုပါတယ်": "ต้องการความช่วยเหลือ", "ခဏစောင့်ပါ": "รอสักครู่", "နားမလည်ပါဘူး": "ไม่เข้าใจ", "ဖြည်းဖြည်းပြောပေးပါ": "พูดช้าๆ หน่อย", "ဟုတ်ကဲ့": "ใช่", "မဟုတ်ပါဘူး": "ไม่ใช่", "ဒါကိုလိုချင်ပါတယ်": "ต้องการอันนี้", "သွားတော့မယ်၊နောက်မှတွေ့ကြမယ်": "ไปก่อนนะ แล้วเจอกัน", "ဘယ်သူလဲ": "ใคร", "ဘယ်သူ": "ใคร", "ဘယ်သူတွေ": "ใครบ้าง", "ဘယ်သူ့ဟာ": "ของใคร", "ဘယ်သူက": "ใคร", "မဟုတ်ဘူး": "ไม่ใช่", "ရတယ်": "ได้", "သွားပါ": "ไป", "လာပါ": "มา", "တောင်းပန်ပါတယ်": "ขอโทษ"};
+var FIXED_TH_MY={"สวัสดี": "မင်္ဂလာပါ", "ขอบคุณ": "ကျေးဇူးတင်ပါတယ်", "เท่าไหร่": "ဘယ်လောက်လဲ", "ห้องน้ำอยู่ที่ไหน": "အိမ်သာ ဘယ်မှာလဲ", "ต้องการความช่วยเหลือ": "အကူအညီ လိုပါတယ်", "รอสักครู่": "ခဏစောင့်ပါ", "ไม่เข้าใจ": "နားမလည်ပါဘူး", "พูดช้าๆหน่อย": "ဖြည်းဖြည်း ပြောပေးပါ", "ใช่": "ဟုတ်ကဲ့", "ไม่ใช่": "မဟုတ်ပါဘူး", "ต้องการอันนี้": "ဒါကို လိုချင်ပါတယ်", "ไปก่อนนะแล้วเจอกัน": "သွားတော့မယ်၊ နောက်မှ တွေ့ကြမယ်", "ใคร": "ဘယ်သူလဲ", "ขอโทษ": "တောင်းပန်ပါတယ်", "ได้": "ရတယ်"};
+function fixedLookup(text, from, to){
+  var key=String(text).replace(/[\s?။.!]+/g,"");
+  if(from==="my" && to==="th") return FIXED_MY_TH[key] || null;
+  if(from==="th" && to==="my") return FIXED_TH_MY[key] || null;
+  return null;
+}
 function translateText(text, from, to){
+  var fixed=fixedLookup(text, from, to);
+  if(fixed) return Promise.resolve(fixed);
   return checked(translateGtx(text,from,to), text, to).catch(function(){
     return checked(translateClients5(text,from,to), text, to);
   }).catch(function(){
