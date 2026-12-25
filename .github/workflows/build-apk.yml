@@ -39,14 +39,14 @@ jobs:
       - name: Prepare APK file
         run: cp app/build/outputs/apk/debug/app-debug.apk thai-myanmar-voice-chat.apk
 
-      - name: Publish APK to GitHub Release v1.1.2
+      - name: Publish APK to GitHub Release v1.1.3
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v1.1.2 >/dev/null 2>&1; then
-            gh release upload v1.1.2 thai-myanmar-voice-chat.apk --clobber
+          if gh release view v1.1.3 >/dev/null 2>&1; then
+            gh release upload v1.1.3 thai-myanmar-voice-chat.apk --clobber
           else
-            gh release create v1.1.2 thai-myanmar-voice-chat.apk \
-              --title "Thai-Myanmar Voice Chat v1.1.2" \
+            gh release create v1.1.3 thai-myanmar-voice-chat.apk \
+              --title "Thai-Myanmar Voice Chat v1.1.3" \
               --notes "Android APK (debug-signed, sideload install). No login; history stays on the phone. Web version: https://testme6464.github.io/thai-myanmar-voice-chat/"
           fi
