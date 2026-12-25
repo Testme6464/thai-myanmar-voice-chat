@@ -672,24 +672,18 @@ function translateEntry(e, speakAfter){
 }
 
 /* ================= text-to-speech =================
-   Online TTS host chain (v1.1.2): translate.googleapis.com client=gtx
-   first for every language — the same host as translation, which
-   works on Tryo's phone; translate.google.com client=tw-ob is only a
-   later fallback (Chinese TTS via that host failed on his phone in
-   v1.1.0/v1.1.1 while Thai device voice worked).
-   Burmese: online gtx tl=my -> old host tl=my -> device voice, only
-   when strictly my-MM / my — ms-MY is Malay, never Myanmar.
-   Thai: device th-TH voice if present, else online gtx -> old host.
-   Chinese: online gtx tl=zh-CN -> Baidu gettts -> device zh voice
-   -> old host tl=zh-CN -> old host tl=zh.                          */
+   v1.1.3 order (phone evidence: Thai device voice works on Tryo's
+   Chrome, online HTMLAudio fails for Burmese AND Chinese across all
+   hosts): native Android TTS first in the APK, then device
+   speechSynthesis voice for every language, then online audio as
+   last resort (fresh Audio() per chunk, host chains from v1.1.2:
+   translate.googleapis.com client=gtx, Baidu for zh,
+   translate.google.com client=tw-ob). */
 var speechToken=0, currentAudio=null, speaking=false;
 
-/* Auto-speak happens after an async translation, outside the tap that
-   started it, so Chrome may block HTMLAudio autoplay. Prime a single
-   shared Audio element (and an AudioContext) on the first user
-   gesture; later chunks reuse that same element. */
-var sharedAudio=null, audioCtx=null, audioPrimed=false;
-var SILENT_WAV="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+/* Keep an AudioContext resumed on user gestures (auto-speak runs
+   after an async translation, outside the tap that started it). */
+var audioCtx=null;
 function primeAudio(){
   try{
     var AC=window.AudioContext||window.webkitAudioContext;
@@ -698,24 +692,6 @@ function primeAudio(){
       if(audioCtx.state==="suspended") audioCtx.resume();
     }
   }catch(e){}
-  if(!sharedAudio){
-    try{ sharedAudio=new Audio(); sharedAudio.preload="auto"; }catch(e){}
-  }
-  if(!sharedAudio || audioPrimed || speaking) return;
-  audioPrimed=true;
-  try{
-    sharedAudio.volume=0;
-    sharedAudio.src=SILENT_WAV;
-    var p=sharedAudio.play();
-    function done(){
-      if(!speaking){
-        try{ sharedAudio.pause(); sharedAudio.removeAttribute("src"); sharedAudio.load(); }catch(e){}
-      }
-      sharedAudio.volume=1;
-    }
-    if(p && p.then) p.then(done, function(){ audioPrimed=false; done(); });
-    else done();
-  }catch(e){ try{ sharedAudio.volume=1; }catch(e2){} }
 }
 ["pointerdown","touchstart","click","keydown"].forEach(function(ev){
   document.addEventListener(ev, primeAudio, true);
@@ -731,6 +707,13 @@ function stopSpeaking(){
   speechToken++;
   if(currentAudio){ try{ currentAudio.pause(); }catch(e){} currentAudio=null; }
   if("speechSynthesis" in window){ try{ speechSynthesis.cancel(); }catch(e){} }
+  if(nativeTtsPending){
+    var p=nativeTtsPending; nativeTtsPending=null;
+    clearTimeout(p.timer); p.resolve(); /* cancelled: old chain sees token mismatch */
+  }
+  if(window.AndroidSpeech && typeof window.AndroidSpeech.stopSpeak==="function"){
+    try{ window.AndroidSpeech.stopSpeak(); }catch(e){}
+  }
   setSpeaking(false);
 }
 stopBtn.addEventListener("click", stopSpeaking);
@@ -761,40 +744,114 @@ function chunkText(text, limit){
   pushCur();
   return chunks;
 }
+function normalizeVoiceLang(s){
+  return String(s||"").toLowerCase().replace(/_/g,"-");
+}
+function voiceScore(vl, lang){
+  if(lang==="my"){
+    if(vl==="my-mm") return 100;
+    if(vl==="my" || vl.indexOf("my-")===0) return 90;
+    if(vl==="mya" || vl.indexOf("mya-")===0) return 80;
+    if(vl==="bur" || vl.indexOf("bur-")===0) return 70;
+    return 0; /* ms / ms-my is Malay, never Myanmar */
+  }
+  if(lang==="th"){
+    if(vl==="th-th") return 100;
+    if(vl==="th" || vl.indexOf("th-")===0) return 90;
+    return 0;
+  }
+  if(lang==="zh"){
+    if(vl==="zh-cn") return 100;
+    if(vl.indexOf("zh-")===0) return 90;
+    if(vl==="zh") return 85;
+    if(vl==="cmn" || vl.indexOf("cmn-")===0) return 80; /* e.g. cmn-Hans-CN */
+    return 0;
+  }
+  return vl===lang ? 50 : 0;
+}
+function pickDeviceVoice(voices, lang){
+  var best=null, bestScore=0;
+  (voices||[]).forEach(function(v){
+    var score=voiceScore(normalizeVoiceLang(v && v.lang), lang);
+    if(score>bestScore){ bestScore=score; best=v; }
+  });
+  return best;
+}
 function deviceVoice(lang){
   if(!("speechSynthesis" in window)) return null;
-  var voices=speechSynthesis.getVoices()||[];
-  var want = {"my":["my-mm","my"],"th":["th-th","th"],"zh":["zh-cn","zh"]}[lang] || [lang];
-  for(var w=0;w<want.length;w++){
-    for(var i=0;i<voices.length;i++){
-      var vl=(voices[i].lang||"").toLowerCase().replace("_","-");
-      if(vl===want[w]) return voices[i];   /* strict match only: ms-my never matches */
-    }
-  }
-  return null;
+  return pickDeviceVoice(speechSynthesis.getVoices()||[], lang);
 }
-if("speechSynthesis" in window && speechSynthesis.onvoiceschanged!==undefined){
-  speechSynthesis.onvoiceschanged=function(){};
+function waitForVoices(){
+  return new Promise(function(resolve){
+    if(!("speechSynthesis" in window)){ resolve([]); return; }
+    var voices=speechSynthesis.getVoices()||[];
+    if(voices.length){ resolve(voices); return; }
+    var done=false;
+    function finish(){
+      if(done) return; done=true;
+      resolve(speechSynthesis.getVoices()||[]);
+    }
+    if(speechSynthesis.addEventListener){
+      speechSynthesis.addEventListener("voiceschanged", finish);
+    } else {
+      speechSynthesis.onvoiceschanged=finish;
+    }
+    setTimeout(finish, 1000);
+  });
 }
 function speakDevice(text, lang, token){
+  return waitForVoices().then(function(voices){
+    if(token!==speechToken) return;
+    return new Promise(function(resolve,reject){
+      var voice=pickDeviceVoice(voices, lang);
+      if(!voice){ reject(new Error("no device voice")); return; }
+      var u=new SpeechSynthesisUtterance(text);
+      u.voice=voice; u.lang=voice.lang; u.rate=0.95;
+      var settled=false;
+      var guard=setTimeout(function(){ finish(true); }, Math.max(6000, text.length*220));
+      function finish(ok){
+        if(settled) return; settled=true; clearTimeout(guard);
+        if(token!==speechToken){ resolve(); return; }
+        ok?resolve():reject(new Error("device tts error"));
+      }
+      u.onend=function(){ finish(true); };
+      u.onerror=function(ev){
+        if(ev && (ev.error==="canceled"||ev.error==="interrupted")) finish(true);
+        else finish(false);
+      };
+      speechSynthesis.speak(u);
+    });
+  });
+}
+
+/* Native Android TTS (APK only): AndroidSpeech.speak(text, langCode)
+   calls back window.__onTtsDone() / window.__onTtsError(message). */
+var nativeTtsPending=null;
+function settleNativeTts(ok, message){
+  if(!nativeTtsPending) return;
+  var p=nativeTtsPending; nativeTtsPending=null;
+  clearTimeout(p.timer);
+  if(ok) p.resolve(); else p.reject(new Error(message||"native tts error"));
+}
+window.__onTtsDone=function(){ settleNativeTts(true); };
+window.__onTtsError=function(message){ settleNativeTts(false, String(message||"")); };
+function hasNativeTts(){
+  return !!(window.AndroidSpeech && typeof window.AndroidSpeech.speak==="function");
+}
+function speakNative(text, lang, token){
   return new Promise(function(resolve,reject){
-    var voice=deviceVoice(lang);
-    if(!voice){ reject(new Error("no device voice")); return; }
-    var u=new SpeechSynthesisUtterance(text);
-    u.voice=voice; u.lang=voice.lang; u.rate=0.95;
-    var settled=false;
-    var guard=setTimeout(function(){ finish(true); }, Math.max(6000, text.length*220));
-    function finish(ok){
-      if(settled) return; settled=true; clearTimeout(guard);
-      if(token!==speechToken){ resolve(); return; }
-      ok?resolve():reject(new Error("device tts error"));
+    var timer=setTimeout(function(){
+      if(nativeTtsPending && nativeTtsPending.token===token){
+        nativeTtsPending=null;
+        reject(new Error("native tts timeout"));
+      }
+    }, Math.max(8000, text.length*300));
+    nativeTtsPending={token:token, resolve:resolve, reject:reject, timer:timer};
+    try{
+      window.AndroidSpeech.speak(text, LANG[lang].recog);
+    }catch(e){
+      settleNativeTts(false, e && e.message ? e.message : "native tts error");
     }
-    u.onend=function(){ finish(true); };
-    u.onerror=function(ev){
-      if(ev && (ev.error==="canceled"||ev.error==="interrupted")) finish(true);
-      else finish(false);
-    };
-    speechSynthesis.speak(u);
   });
 }
 function ttsGtx(tl){
@@ -814,8 +871,8 @@ function ttsBaidu(){
 }
 function speakOnlineChunkOnce(chunk, host, token){
   return new Promise(function(resolve,reject){
-    if(!sharedAudio){ try{ sharedAudio=new Audio(); sharedAudio.preload="auto"; }catch(e){} }
-    var audio=sharedAudio || new Audio();
+    var audio=new Audio();
+    audio.preload="auto";
     currentAudio=audio;
     var settled=false, started=false;
     /* load guard: bounded wait per host on slow data; once playing,
@@ -873,34 +930,35 @@ function speakOnline(text, hosts, token){
   });
   return chain;
 }
+function onlineHosts(lang){
+  if(lang==="my") return [ttsGtx("my"), ttsOldHost("my")];
+  if(lang==="zh") return [ttsGtx("zh-CN"), ttsBaidu(), ttsOldHost("zh-CN"), ttsOldHost("zh")];
+  return [ttsGtx(LANG[lang].tts), ttsOldHost(LANG[lang].tts)];
+}
 function speak(text, lang){
   text=String(text||"").trim();
   if(!text) return Promise.resolve();
   stopSpeaking();
   var token=++speechToken;
+  showAlert(""); /* never leave a stale TTS-fail alert up */
   setSpeaking(true);
-  var attempt;
-  if(lang==="my"){
-    attempt=speakOnline(text,[ttsGtx("my"),ttsOldHost("my")],token).catch(function(){
+  function deviceThenOnline(){
+    return speakDevice(text,lang,token).catch(function(){
       if(token!==speechToken) return;
-      return speakDevice(text,"my",token);   /* only a strict my-MM voice */
-    });
-  } else if(lang==="zh"){
-    attempt=speakOnline(text,[ttsGtx("zh-CN"),ttsBaidu()],token).catch(function(){
-      if(token!==speechToken) return;
-      return speakDevice(text,"zh",token);
-    }).catch(function(){
-      if(token!==speechToken) return;
-      return speakOnline(text,[ttsOldHost("zh-CN"),ttsOldHost("zh")],token);
-    });
-  } else {
-    attempt=speakDevice(text,lang,token).catch(function(){
-      if(token!==speechToken) return;
-      return speakOnline(text,[ttsGtx(LANG[lang].tts),ttsOldHost(LANG[lang].tts)],token);
+      return speakOnline(text,onlineHosts(lang),token);
     });
   }
+  var attempt;
+  if(hasNativeTts()){
+    attempt=speakNative(text,lang,token).catch(function(){
+      if(token!==speechToken) return;
+      return deviceThenOnline();
+    });
+  } else {
+    attempt=deviceThenOnline();
+  }
   return attempt.then(function(){
-    if(token===speechToken) setSpeaking(false);
+    if(token===speechToken){ showAlert(""); setSpeaking(false); }
   }).catch(function(){
     if(token===speechToken){
       setSpeaking(false);
