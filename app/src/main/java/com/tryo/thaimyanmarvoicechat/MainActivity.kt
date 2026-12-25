@@ -10,6 +10,8 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
@@ -17,12 +19,18 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import org.json.JSONObject
+import java.util.Locale
 
 class MainActivity : Activity() {
 
     private lateinit var webView: WebView
     private var speechRecognizer: SpeechRecognizer? = null
     private var pendingLang: String? = null
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var pendingTtsText: String? = null
+    private var pendingTtsLang: String? = null
+    private var ttsUtteranceCount = 0
     private val mainHandler = Handler(Looper.getMainLooper())
 
     companion object {
@@ -74,6 +82,140 @@ class MainActivity : Activity() {
         fun stop() {
             runOnUiThread { stopSpeech() }
         }
+
+        @JavascriptInterface
+        fun speak(text: String, lang: String) {
+            runOnUiThread { speakNative(text, lang) }
+        }
+
+        @JavascriptInterface
+        fun stopSpeak() {
+            runOnUiThread {
+                pendingTtsText = null
+                pendingTtsLang = null
+                try {
+                    tts?.stop()
+                } catch (e: Exception) {
+                    // Ignore: nothing speaking.
+                }
+            }
+        }
+    }
+
+    /**
+     * Native TTS for the page: AndroidSpeech.speak(text, langCode).
+     * Reports back via window.__onTtsDone() / __onTtsError(message) so
+     * the page can fall back to device/online voices on any failure
+     * (engine init failure, missing language data, speak error).
+     */
+    private fun speakNative(text: String, lang: String) {
+        val engine = tts
+        if (engine != null && ttsReady) {
+            doSpeak(engine, text, lang)
+            return
+        }
+        // Engine still initialising (or not created yet): queue latest.
+        pendingTtsText = text
+        pendingTtsLang = lang
+        if (engine != null) return
+        tts = TextToSpeech(this) { status ->
+            runOnUiThread {
+                val created = tts
+                if (status == TextToSpeech.SUCCESS && created != null) {
+                    ttsReady = true
+                    try {
+                        created.setSpeechRate(0.95f)
+                    } catch (e: Exception) {
+                        // Rate is cosmetic; keep default.
+                    }
+                    created.setOnUtteranceProgressListener(object :
+                        UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) {}
+
+                        override fun onDone(utteranceId: String?) {
+                            jsTtsDone()
+                        }
+
+                        override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                            jsTtsDone()
+                        }
+
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) {
+                            jsTtsError("native tts error")
+                        }
+
+                        override fun onError(utteranceId: String?, errorCode: Int) {
+                            jsTtsError("native tts error $errorCode")
+                        }
+                    })
+                    val queuedText = pendingTtsText
+                    val queuedLang = pendingTtsLang
+                    pendingTtsText = null
+                    pendingTtsLang = null
+                    if (queuedText != null && queuedLang != null) {
+                        doSpeak(created, queuedText, queuedLang)
+                    }
+                } else {
+                    // Init failed: drop the engine so a later call retries,
+                    // and tell the page to fall back.
+                    try {
+                        created?.shutdown()
+                    } catch (e: Exception) {
+                        // Ignore.
+                    }
+                    tts = null
+                    ttsReady = false
+                    pendingTtsText = null
+                    pendingTtsLang = null
+                    jsTtsError("native tts init failed")
+                }
+            }
+        }
+    }
+
+    private fun doSpeak(engine: TextToSpeech, text: String, lang: String) {
+        val locale = Locale.forLanguageTag(lang)
+        val langResult = try {
+            engine.setLanguage(locale)
+        } catch (e: Exception) {
+            TextToSpeech.LANG_NOT_SUPPORTED
+        }
+        if (langResult == TextToSpeech.LANG_MISSING_DATA ||
+            langResult == TextToSpeech.LANG_NOT_SUPPORTED
+        ) {
+            jsTtsError("native tts language unavailable: $lang")
+            return
+        }
+        ttsUtteranceCount++
+        val result = try {
+            engine.speak(
+                text,
+                TextToSpeech.QUEUE_FLUSH,
+                null,
+                "tts-$ttsUtteranceCount"
+            )
+        } catch (e: Exception) {
+            TextToSpeech.ERROR
+        }
+        if (result == TextToSpeech.ERROR) {
+            jsTtsError("native tts speak failed")
+        }
+    }
+
+    private fun jsTtsDone() {
+        runOnUiThread {
+            if (::webView.isInitialized) {
+                webView.evaluateJavascript(
+                    "window.__onTtsDone && window.__onTtsDone();",
+                    null
+                )
+            }
+        }
+    }
+
+    private fun jsTtsError(message: String) {
+        jsCall("__onTtsError", message)
     }
 
     private fun startSpeech(lang: String) {
@@ -250,6 +392,11 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         cancelSpeech()
+        try {
+            tts?.stop()
+        } catch (e: Exception) {
+            // Ignore.
+        }
         if (::webView.isInitialized) webView.onPause()
         super.onPause()
     }
@@ -261,6 +408,14 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         cancelSpeech()
+        try {
+            tts?.stop()
+            tts?.shutdown()
+        } catch (e: Exception) {
+            // Ignore.
+        }
+        tts = null
+        ttsReady = false
         if (::webView.isInitialized) {
             webView.removeJavascriptInterface("AndroidSpeech")
             webView.destroy()
