@@ -672,13 +672,16 @@ function translateEntry(e, speakAfter){
 }
 
 /* ================= text-to-speech =================
-   Burmese: online Google Translate TTS first. A device voice is used
-   only when its lang is strictly my-MM / my — ms-MY is Malay, never
-   Myanmar, and must not be used for Burmese.
-   Thai: device th-TH voice if present, else online Google TTS.
-   Chinese: online Google TTS (tl=zh-CN) first — a missing/erroring
-   device zh voice must not block it — then device zh voice, then
-   online tl=zh as a last resort.                                   */
+   Online TTS host chain (v1.1.2): translate.googleapis.com client=gtx
+   first for every language — the same host as translation, which
+   works on Tryo's phone; translate.google.com client=tw-ob is only a
+   later fallback (Chinese TTS via that host failed on his phone in
+   v1.1.0/v1.1.1 while Thai device voice worked).
+   Burmese: online gtx tl=my -> old host tl=my -> device voice, only
+   when strictly my-MM / my — ms-MY is Malay, never Myanmar.
+   Thai: device th-TH voice if present, else online gtx -> old host.
+   Chinese: online gtx tl=zh-CN -> Baidu gettts -> device zh voice
+   -> old host tl=zh-CN -> old host tl=zh.                          */
 var speechToken=0, currentAudio=null, speaking=false;
 
 /* Auto-speak happens after an async translation, outside the tap that
@@ -794,49 +797,78 @@ function speakDevice(text, lang, token){
     speechSynthesis.speak(u);
   });
 }
-function speakOnlineChunkOnce(chunk, lang, token){
+function ttsGtx(tl){
+  return {timeout:12000, url:function(chunk){
+    return "https://translate.googleapis.com/translate_tts?ie=UTF-8&tl="+tl+"&client=gtx&q="+encodeURIComponent(chunk);
+  }};
+}
+function ttsOldHost(tl){
+  return {timeout:15000, url:function(chunk){
+    return "https://translate.google.com/translate_tts?ie=UTF-8&tl="+tl+"&client=tw-ob&q="+encodeURIComponent(chunk);
+  }};
+}
+function ttsBaidu(){
+  return {timeout:12000, url:function(chunk){
+    return "https://fanyi.baidu.com/gettts?lan=zh&text="+encodeURIComponent(chunk)+"&spd=5&source=web";
+  }};
+}
+function speakOnlineChunkOnce(chunk, host, token){
   return new Promise(function(resolve,reject){
-    var url="https://translate.google.com/translate_tts?ie=UTF-8&tl="+lang+"&client=tw-ob&q="+encodeURIComponent(chunk);
     if(!sharedAudio){ try{ sharedAudio=new Audio(); sharedAudio.preload="auto"; }catch(e){} }
     var audio=sharedAudio || new Audio();
     currentAudio=audio;
-    var settled=false;
-    var guard=setTimeout(function(){ finish(false); }, 25000);
+    var settled=false, started=false;
+    /* load guard: bounded wait per host on slow data; once playing,
+       allow the full spoken length of the chunk */
+    var guard=setTimeout(function(){ finish(false); }, host.timeout);
     function finish(ok){
       if(settled) return; settled=true; clearTimeout(guard);
-      audio.onended=null; audio.onerror=null;
+      audio.onended=null; audio.onerror=null; audio.onplaying=null;
+      if(!ok){ try{ audio.pause(); }catch(e){} }
       if(currentAudio===audio) currentAudio=null;
       if(token!==speechToken){ resolve(); return; }
       ok?resolve():reject(new Error("online tts error"));
     }
+    audio.onplaying=function(){
+      if(started) return; started=true;
+      clearTimeout(guard);
+      guard=setTimeout(function(){ finish(false); }, Math.max(30000, chunk.length*450));
+    };
     audio.onended=function(){ finish(true); };
     audio.onerror=function(){ finish(false); };
     try{
       audio.volume=1; audio.muted=false;
-      audio.src=url;
+      audio.src=host.url(chunk);
       var p=audio.play();
       if(p && p.catch) p.catch(function(){ finish(false); });
     }catch(e){ finish(false); }
   });
 }
-function speakOnlineChunk(chunk, lang, token){
-  /* one retry after a short delay: slow/flaky mobile data and a
-     first-play autoplay refusal both often succeed second time */
-  return speakOnlineChunkOnce(chunk,lang,token).catch(function(err){
-    if(token!==speechToken) return;
-    return new Promise(function(resolve){ setTimeout(resolve,700); }).then(function(){
+function speakOnlineChunk(chunk, hosts, token){
+  /* try each host in order (retry across hosts, not same host);
+     the winning host moves to front for the next chunk */
+  var idx=0;
+  function attempt(){
+    if(token!==speechToken) return Promise.resolve();
+    if(idx>=hosts.length) return Promise.reject(new Error("all tts hosts failed"));
+    var host=hosts[idx];
+    return speakOnlineChunkOnce(chunk,host,token).then(function(){
+      if(idx>0){ hosts.splice(idx,1); hosts.unshift(host); }
+    }).catch(function(err){
       if(token!==speechToken) return;
-      return speakOnlineChunkOnce(chunk,lang,token);
+      idx++;
+      return new Promise(function(resolve){ setTimeout(resolve,500); }).then(attempt);
     });
-  });
+  }
+  return attempt();
 }
-function speakOnline(text, lang, token){
+function speakOnline(text, hosts, token){
   var chunks=chunkText(text,170);
   var chain=Promise.resolve();
   chunks.forEach(function(chunk){
     chain=chain.then(function(){
       if(token!==speechToken) return;
-      return speakOnlineChunk(chunk,lang,token);
+      return speakOnlineChunk(chunk,hosts,token);
     });
   });
   return chain;
@@ -849,22 +881,22 @@ function speak(text, lang){
   setSpeaking(true);
   var attempt;
   if(lang==="my"){
-    attempt=speakOnline(text,"my",token).catch(function(){
+    attempt=speakOnline(text,[ttsGtx("my"),ttsOldHost("my")],token).catch(function(){
       if(token!==speechToken) return;
       return speakDevice(text,"my",token);   /* only a strict my-MM voice */
     });
   } else if(lang==="zh"){
-    attempt=speakOnline(text,"zh-CN",token).catch(function(){
+    attempt=speakOnline(text,[ttsGtx("zh-CN"),ttsBaidu()],token).catch(function(){
       if(token!==speechToken) return;
       return speakDevice(text,"zh",token);
     }).catch(function(){
       if(token!==speechToken) return;
-      return speakOnline(text,"zh",token);   /* last resort */
+      return speakOnline(text,[ttsOldHost("zh-CN"),ttsOldHost("zh")],token);
     });
   } else {
     attempt=speakDevice(text,lang,token).catch(function(){
       if(token!==speechToken) return;
-      return speakOnline(text,LANG[lang].tts,token);
+      return speakOnline(text,[ttsGtx(LANG[lang].tts),ttsOldHost(LANG[lang].tts)],token);
     });
   }
   return attempt.then(function(){
