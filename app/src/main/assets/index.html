@@ -864,15 +864,13 @@ function ttsOldHost(tl){
     return "https://translate.google.com/translate_tts?ie=UTF-8&tl="+tl+"&client=tw-ob&q="+encodeURIComponent(chunk);
   }};
 }
-function ttsBaidu(){
-  return {timeout:12000, url:function(chunk){
-    return "https://fanyi.baidu.com/gettts?lan=zh&text="+encodeURIComponent(chunk)+"&spd=5&source=web";
-  }};
-}
 function speakOnlineChunkOnce(chunk, host, token){
   return new Promise(function(resolve,reject){
     var audio=new Audio();
     audio.preload="auto";
+    /* Google translate_tts 404s requests carrying our github.io
+       Referer (verified 2026-12-25); send no referrer. */
+    try{ audio.referrerPolicy="no-referrer"; }catch(e){}
     currentAudio=audio;
     var settled=false, started=false;
     /* load guard: bounded wait per host on slow data; once playing,
@@ -932,7 +930,7 @@ function speakOnline(text, hosts, token){
 }
 function onlineHosts(lang){
   if(lang==="my") return [ttsGtx("my"), ttsOldHost("my")];
-  if(lang==="zh") return [ttsGtx("zh-CN"), ttsBaidu(), ttsOldHost("zh-CN"), ttsOldHost("zh")];
+  if(lang==="zh") return [ttsGtx("zh-CN"), ttsOldHost("zh-CN"), ttsOldHost("zh")];
   return [ttsGtx(LANG[lang].tts), ttsOldHost(LANG[lang].tts)];
 }
 function speak(text, lang){
