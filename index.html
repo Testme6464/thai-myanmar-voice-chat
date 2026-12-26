@@ -4,6 +4,15 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
+<!-- Google translate_tts returns 404 when the request carries a
+     non-Google Referer (verified 2026-12-25/26: same URL is 200 with
+     no Referer, 404 with Referer https://testme6464.github.io/).
+     <audio> does NOT support the referrerpolicy attribute (only a,
+     area, iframe, img, link, script do), so v1.1.4's
+     audio.referrerPolicy="no-referrer" had no effect and web audio
+     still failed. The document-level meta policy below is what
+     actually stops the Referer being sent. -->
+<meta name="referrer" content="no-referrer" />
 <meta name="description" content="Myanmar–Thai–Chinese two-way voice conversation translator. မြန်မာ–ထိုင်း–တရုတ် အသံဖြင့် ဘာသာပြန် စကားပြောရန်။" />
 <link rel="icon" href="data:," />
 <title>Voice Translator · မြန်မာ ไทย 中文</title>
