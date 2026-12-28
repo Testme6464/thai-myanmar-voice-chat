@@ -28,7 +28,23 @@ class MainActivity : Activity() {
     private var pendingLang: String? = null
     private var recogUserStopped = false
     private var recogAccumulated = ""
+    private var recogLastPartial = ""
     private var recogConsecutiveErrors = 0
+    private var recogLastSpeechAt = 0L
+
+    // Mic closes only after a full 7 seconds of silence (user spec
+    // 2026-12-29, all three languages, never less).
+    private val silenceChecker = object : Runnable {
+        override fun run() {
+            if (recogUserStopped) return
+            val silentFor = android.os.SystemClock.elapsedRealtime() - recogLastSpeechAt
+            if (silentFor >= 7000L) {
+                stopSpeech()
+            } else {
+                mainHandler.postDelayed(this, 400)
+            }
+        }
+    }
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pendingTtsText: String? = null
@@ -265,7 +281,9 @@ class MainActivity : Activity() {
     private fun beginRecognition(lang: String) {
         recogUserStopped = false
         recogAccumulated = ""
+        recogLastPartial = ""
         recogConsecutiveErrors = 0
+        recogLastSpeechAt = android.os.SystemClock.elapsedRealtime()
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             jsError("ဒီဖုန်းမှာ အသံမှတ်စနစ် မရပါ။ စာရိုက်ပြီး သုံးပါ။")
             return
@@ -280,13 +298,13 @@ class MainActivity : Activity() {
     }
 
     private fun deliverAccumulated() {
-        val text = recogAccumulated.trim()
+        // Never lose the last partial words if the final segment
+        // result has not arrived yet.
+        val text = if (recogLastPartial.length > recogAccumulated.trim().length)
+            recogLastPartial.trim() else recogAccumulated.trim()
         recogAccumulated = ""
-        if (text.isBlank()) {
-            jsError("အသံ မကြားရပါ။ ထပ်ပြောကြည့်ပါ။")
-        } else {
-            jsCall("__onSpeechResult", text)
-        }
+        recogLastPartial = ""
+        jsCall("__onSpeechResult", text)
     }
 
     private fun startRecognizer(lang: String) {
@@ -296,7 +314,9 @@ class MainActivity : Activity() {
         speechRecognizer = recognizer
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
+            override fun onBeginningOfSpeech() {
+                recogLastSpeechAt = android.os.SystemClock.elapsedRealtime()
+            }
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
@@ -306,12 +326,18 @@ class MainActivity : Activity() {
                 val text = firstResult(partialResults)
                 if (!text.isNullOrBlank()) {
                     recogConsecutiveErrors = 0
-                    jsCall("__onSpeechPartial", joinSpeech(recogAccumulated, text))
+                    recogLastSpeechAt = android.os.SystemClock.elapsedRealtime()
+                    recogLastPartial = joinSpeech(recogAccumulated, text)
+                    jsCall("__onSpeechPartial", recogLastPartial)
                 }
             }
 
             override fun onResults(results: Bundle?) {
-                recogAccumulated = joinSpeech(recogAccumulated, firstResult(results))
+                val seg = firstResult(results)
+                if (!seg.isNullOrBlank()) {
+                    recogLastSpeechAt = android.os.SystemClock.elapsedRealtime()
+                }
+                recogAccumulated = joinSpeech(recogAccumulated, seg)
                 recogConsecutiveErrors = 0
                 destroyRecognizer()
                 if (recogUserStopped) {
@@ -360,18 +386,20 @@ class MainActivity : Activity() {
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             putExtra(
                 RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
-                4000L
+                7000L
             )
             putExtra(
                 RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
-                4000L
+                7000L
             )
             putExtra(
                 RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,
-                8000L
+                7000L
             )
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
         }
+        mainHandler.removeCallbacks(silenceChecker)
+        mainHandler.postDelayed(silenceChecker, 400)
         try {
             recognizer.startListening(intent)
         } catch (e: Exception) {
@@ -443,6 +471,7 @@ class MainActivity : Activity() {
     private fun cancelSpeech() {
         recogUserStopped = true
         recogAccumulated = ""
+        recogLastPartial = ""
         mainHandler.removeCallbacksAndMessages(null)
         destroyRecognizer()
     }
