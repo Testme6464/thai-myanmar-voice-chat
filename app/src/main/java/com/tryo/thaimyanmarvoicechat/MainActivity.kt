@@ -26,6 +26,7 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private var speechRecognizer: SpeechRecognizer? = null
     private var pendingLang: String? = null
+    private var recogUserStopped = false
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pendingTtsText: String? = null
@@ -252,7 +253,8 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun beginRecognition(lang: String) {
+    private fun beginRecognition(lang: String, restarts: Int = 0) {
+        recogUserStopped = false
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             jsError("ဒီဖုန်းမှာ အသံမှတ်စနစ် မရပါ။ စာရိုက်ပြီး သုံးပါ။")
             return
@@ -288,7 +290,19 @@ class MainActivity : Activity() {
 
             override fun onError(error: Int) {
                 destroyRecognizer()
-                jsError(errorMessage(error))
+                // Thai endpointing cuts in very fast on this phone: if the
+                // recognizer gave up hearing nothing and the user did not
+                // tap stop, quietly reopen the mic instead of erroring.
+                if (!recogUserStopped && restarts < 2 &&
+                    (error == SpeechRecognizer.ERROR_NO_MATCH ||
+                     error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+                ) {
+                    mainHandler.postDelayed({
+                        if (!recogUserStopped) beginRecognition(lang, restarts + 1)
+                    }, 350)
+                } else {
+                    jsError(errorMessage(error))
+                }
             }
         })
 
@@ -300,6 +314,20 @@ class MainActivity : Activity() {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            // Longer silence tolerance so the mic does not close after a
+            // brief pause (reported for Thai, 2026-12-28).
+            putExtra(
+                RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+                4000L
+            )
+            putExtra(
+                RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
+                4000L
+            )
+            putExtra(
+                RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,
+                8000L
+            )
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
         }
         try {
@@ -343,6 +371,7 @@ class MainActivity : Activity() {
      * a safety net if no callback ever arrives.
      */
     private fun stopSpeech() {
+        recogUserStopped = true
         val recognizer = speechRecognizer ?: return
         try {
             recognizer.stopListening()
@@ -356,6 +385,7 @@ class MainActivity : Activity() {
 
     /** Immediate teardown for pause/destroy/switching sessions. */
     private fun cancelSpeech() {
+        recogUserStopped = true
         mainHandler.removeCallbacksAndMessages(null)
         destroyRecognizer()
     }
