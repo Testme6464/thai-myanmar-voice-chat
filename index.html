@@ -347,7 +347,7 @@ var SCRIPT_RE = { my:/[\u1000-\u109F]/, th:/[\u0E00-\u0E7F]/, zh:/[\u4E00-\u9FFF
 var STR = {
   my:{ready:"အသင့်ဖြစ်ပါပြီ", translating:"ဘာသာပြန်နေပါသည်…", translateFailed:"ဘာသာပြန်၍ မရပါ",
       listening:"နားထောင်နေပါသည်… ပြောပါ", tapSpeak:"နှိပ်ပြီး ပြောပါ",
-      stopHint:"နားထောင်နေပါသည်… ရပ်ရန် ထပ်နှိပ်ပါ", live:"နားထောင်နေပါသည်",
+      stopHint:"နားထောင်နေပါသည်… ၇ စက္ကန့် တိတ်နေရင် အလိုအလျောက် ပိတ်မည်", live:"နားထောင်နေပါသည်",
       placeholder:"စာရိုက်ပါ…", send:"ပြန်ရန်", swap:"နှိပ်၍ ပြောင်းရန်",
       clear:"စကားဝိုင်းရှင်းရန်", clearConfirm:"သေချာပါသလား? ထပ်နှိပ်ပါ",
       autoSpeak:"အသံအလိုအလျောက်ဖွင့်", stopSound:"အသံရပ်ရန်", speak:"အသံဖွင့်ရန်",
@@ -372,7 +372,7 @@ var STR = {
       typedOnly:"စာရိုက်ပြီး သုံးနိုင်ပါသည်", downloaded:"HTML ဖိုင် ရယူပြီးပါပြီ"},
   th:{ready:"พร้อม", translating:"กำลังแปล…", translateFailed:"แปลไม่สำเร็จ",
       listening:"กำลังฟัง… พูดได้เลย", tapSpeak:"แตะแล้วพูด",
-      stopHint:"กำลังฟัง… แตะอีกครั้งเพื่อหยุด", live:"กำลังฟัง",
+      stopHint:"กำลังฟัง… เงียบ 7 วินาทีจะหยุดเอง", live:"กำลังฟัง",
       placeholder:"พิมพ์ข้อความ…", send:"แปล", swap:"แตะเพื่อสลับ",
       clear:"ล้างบทสนทนา", clearConfirm:"แตะอีกครั้งเพื่อยืนยัน",
       autoSpeak:"เล่นเสียงอัตโนมัติ", stopSound:"หยุดเสียง", speak:"ฟังเสียง",
@@ -397,7 +397,7 @@ var STR = {
       typedOnly:"พิมพ์ข้อความได้", downloaded:"ดาวน์โหลดแล้ว"},
   zh:{ready:"准备好了", translating:"正在翻译…", translateFailed:"翻译失败",
       listening:"正在听…请说话", tapSpeak:"点击说话",
-      stopHint:"正在听…再点一次停止", live:"正在听",
+      stopHint:"正在听…安静7秒后自动停止", live:"正在听",
       placeholder:"输入文字…", send:"翻译", swap:"点击切换",
       clear:"清除对话", clearConfirm:"再点一次确认清除",
       autoSpeak:"自动播放语音", stopSound:"停止声音", speak:"播放",
@@ -1091,13 +1091,13 @@ function startListening(lang){
   if(recog.active){
     if(recog.native){
       if(recog.lang===lang){
-        finishNativeListening();  /* tap again = stop and process the words */
+        return;  /* no tap-to-stop: 7s of silence closes the mic */
       } else {
         stopNativeListening();    /* switch language = cancel current */
         setTimeout(function(){ startListening(lang); },300);
       }
-    } else if(recog.lang===lang){ /* tap again = stop and process what we have */
-      try{ recog.instance.stop(); }catch(e){}
+    } else if(recog.lang===lang){
+      return;  /* no tap-to-stop: 7s of silence closes the mic */
     } else {
       recog.switchTo=lang;
       try{ recog.instance.abort(); }catch(e){}
@@ -1121,6 +1121,15 @@ function startListening(lang){
   }
   recog.instance=r; recog.active=true; recog.lang=lang;
   recog.finalText=""; recog.interimText=""; recog.handled=false; recog.switchTo=null;
+  recog.lastSpeechAt=Date.now(); recog.silenceDone=false;
+  if(recog.silenceTimer) clearInterval(recog.silenceTimer);
+  recog.silenceTimer=setInterval(function(){
+    if(recog.active && !recog.native && Date.now()-recog.lastSpeechAt>=7000){
+      recog.silenceDone=true;
+      clearInterval(recog.silenceTimer); recog.silenceTimer=null;
+      try{ recog.instance.stop(); }catch(e){}
+    }
+  },400);
   r.lang=LANG[lang].recog;
   r.interimResults=true;
   r.continuous=false;
@@ -1138,6 +1147,7 @@ function startListening(lang){
     }
     if(final) recog.finalText+=final;
     recog.interimText=interim;
+    if(final||interim) recog.lastSpeechAt=Date.now();
     var shown=(recog.finalText+" "+interim).trim();
     if(shown) liveText.textContent=shown;
   };
@@ -1149,6 +1159,13 @@ function startListening(lang){
     }
   };
   r.onend=function(){
+    /* Segment ended but 7s silence not reached: keep listening. */
+    if(recog.active && !recog.silenceDone && !recog.switchTo &&
+       Date.now()-recog.lastSpeechAt<7000){
+      if(recog.interimText){ recog.finalText=(recog.finalText+" "+recog.interimText).trim(); recog.interimText=""; }
+      try{ r.start(); return; }catch(e){}
+    }
+    if(recog.silenceTimer){ clearInterval(recog.silenceTimer); recog.silenceTimer=null; }
     var text=(recog.finalText.trim() || recog.interimText.trim());
     var wasLang=recog.lang, switchTo=recog.switchTo;
     recog.active=false; recog.instance=null; recog.native=false; recog.lang=null; recog.switchTo=null;
