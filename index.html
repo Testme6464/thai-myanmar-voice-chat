@@ -203,6 +203,7 @@
   }
   .mic svg{width:34px;height:34px}
   .mic .lang{font-size:21px;font-weight:800;line-height:1.35;max-width:100%;text-align:center;overflow-wrap:anywhere;word-break:break-word}
+  .mic{touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
   .mic .hint{font-size:13px;opacity:.92;max-width:100%;text-align:center;overflow-wrap:anywhere;word-break:break-word}
   .mic-my{background:linear-gradient(150deg,#d97706,#92400e)}
   .mic-th{background:linear-gradient(150deg,#4f46e5,#2e2a8f)}
@@ -313,12 +314,12 @@
       <button class="mic mic-my" id="micA">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
         <span class="lang" id="micLangA">မြန်မာ</span>
-        <span class="hint" id="hintA">နှိပ်ပြီး ပြောပါ</span>
+        <span class="hint" id="hintA">ဖိထားပြီး ပြောပါ</span>
       </button>
       <button class="mic mic-th" id="micB">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
         <span class="lang" id="micLangB">ไทย</span>
-        <span class="hint" id="hintB">แตะแล้วพูด</span>
+        <span class="hint" id="hintB">กดค้างแล้วพูด</span>
       </button>
     </div>
   </div>
@@ -346,15 +347,15 @@ var LANG = {
 var SCRIPT_RE = { my:/[\u1000-\u109F]/, th:/[\u0E00-\u0E7F]/, zh:/[\u4E00-\u9FFF]/ };
 var STR = {
   my:{ready:"အသင့်ဖြစ်ပါပြီ", translating:"ဘာသာပြန်နေပါသည်…", translateFailed:"ဘာသာပြန်၍ မရပါ",
-      listening:"နားထောင်နေပါသည်… ပြောပါ", tapSpeak:"နှိပ်ပြီး ပြောပါ",
-      stopHint:"နားထောင်နေပါသည်… ၇ စက္ကန့် တိတ်နေရင် အလိုအလျောက် ပိတ်မည်", live:"နားထောင်နေပါသည်",
+      listening:"နားထောင်နေပါသည်… ပြောပါ", tapSpeak:"ဖိထားပြီး ပြောပါ",
+      stopHint:"နားထောင်နေပါသည်… လွှတ်လိုက်ရင် ရပ်မည်", live:"နားထောင်နေပါသည်",
       placeholder:"စာရိုက်ပါ…", send:"ပြန်ရန်", swap:"နှိပ်၍ ပြောင်းရန်",
       clear:"စကားဝိုင်းရှင်းရန်", clearConfirm:"သေချာပါသလား? ထပ်နှိပ်ပါ",
       autoSpeak:"အသံအလိုအလျောက်ဖွင့်", stopSound:"အသံရပ်ရန်", speak:"အသံဖွင့်ရန်",
       copy:"ကူးရန်", copied:"ကူးပြီးပါပြီ ✓", retry:"ထပ်ကြိုးစားရန်",
       transcribing:"စာသားယူနေပါသည်…", speaking:"အသံဖွင့်နေပါသည်…", back:"← ပြန်သွားရန်",
       emptyTitle:"အသံဖြင့် စကားပြောပါ",
-      emptyText:"အောက်က ခလုတ်ကြီးကို နှိပ်ပြီး ပြောလိုက်ပါ — ဘာသာပြန်ပြီး အသံထွက် ဖတ်ပြပါမည်။",
+      emptyText:"အောက်က ခလုတ်ကြီးကို ဖိထားပြီး ပြောလိုက်ပါ — လွှတ်လိုက်ရင် ဘာသာပြန်ပြီး အသံထွက် ဖတ်ပြပါမည်။",
       step1:"ဘာသာစကား ရွေးပါ", step2:"ပြောပါ", step3:"နားထောင်ပါ",
       noSpeech:"အသံ မကြားရပါ။ ဖုန်းနှင့် နီးနီးကပ်ကပ် ရှင်းရှင်းလင်းလင်း ပြောပြီး ထပ်ကြိုးစားပါ၊ သို့မဟုတ် အောက်တွင် စာရိုက်ပါ။",
       recogFail:"အသံမှတ်သား၍ မရပါ။ မိုက်ခရိုဖုန်း ခွင့်ပြုချက်နှင့် အင်တာနက် စစ်ဆေးပြီး ထပ်ကြိုးစားပါ၊ သို့မဟုတ် အောက်တွင် စာရိုက်ပါ။",
@@ -371,15 +372,15 @@ var STR = {
       footer:"ဘာသာပြန်ခြင်းနှင့် အသံဖွင့်ခြင်းအတွက် အင်တာနက် လိုအပ်ပါသည်။ စကားဝိုင်းမှတ်တမ်းကို ဒီဖုန်းထဲမှာပဲ သိမ်းထားပါသည် — အကောင့်ဝင်ရန် မလိုပါ။",
       typedOnly:"စာရိုက်ပြီး သုံးနိုင်ပါသည်", downloaded:"HTML ဖိုင် ရယူပြီးပါပြီ"},
   th:{ready:"พร้อม", translating:"กำลังแปล…", translateFailed:"แปลไม่สำเร็จ",
-      listening:"กำลังฟัง… พูดได้เลย", tapSpeak:"แตะแล้วพูด",
-      stopHint:"กำลังฟัง… เงียบ 7 วินาทีจะหยุดเอง", live:"กำลังฟัง",
+      listening:"กำลังฟัง… พูดได้เลย", tapSpeak:"กดค้างแล้วพูด",
+      stopHint:"กำลังฟัง… ปล่อยเพื่อหยุด", live:"กำลังฟัง",
       placeholder:"พิมพ์ข้อความ…", send:"แปล", swap:"แตะเพื่อสลับ",
       clear:"ล้างบทสนทนา", clearConfirm:"แตะอีกครั้งเพื่อยืนยัน",
       autoSpeak:"เล่นเสียงอัตโนมัติ", stopSound:"หยุดเสียง", speak:"ฟังเสียง",
       copy:"คัดลอก", copied:"คัดลอกแล้ว ✓", retry:"ลองอีกครั้ง",
       transcribing:"กำลังถอดเสียง…", speaking:"กำลังเล่นเสียง…", back:"← กลับ",
       emptyTitle:"พูดคุยด้วยเสียง",
-      emptyText:"แตะปุ่มใหญ่ด้านล่างแล้วพูด — จะแปลและอ่านออกเสียงให้ทันที",
+      emptyText:"กดปุ่มใหญ่ด้านล่างค้างไว้แล้วพูด — ปล่อยแล้วจะแปลและอ่านออกเสียงให้ทันที",
       step1:"เลือกภาษา", step2:"พูด", step3:"ฟัง",
       noSpeech:"ไม่ได้ยินเสียง โปรดพูดใกล้ๆ ชัดๆ แล้วลองอีกครั้ง หรือพิมพ์ข้อความด้านล่าง",
       recogFail:"รู้จำเสียงไม่สำเร็จ โปรดตรวจสิทธิ์ไมโครโฟนและอินเทอร์เน็ต แล้วลองอีกครั้ง หรือพิมพ์ข้อความแทน",
@@ -396,15 +397,15 @@ var STR = {
       footer:"ต้องใช้อินเทอร์เน็ตสำหรับการแปลและเสียง ประวัติการสนทนาเก็บไว้ในเครื่องนี้เท่านั้น ไม่ต้องเข้าสู่ระบบ",
       typedOnly:"พิมพ์ข้อความได้", downloaded:"ดาวน์โหลดแล้ว"},
   zh:{ready:"准备好了", translating:"正在翻译…", translateFailed:"翻译失败",
-      listening:"正在听…请说话", tapSpeak:"点击说话",
-      stopHint:"正在听…安静7秒后自动停止", live:"正在听",
+      listening:"正在听…请说话", tapSpeak:"按住说话",
+      stopHint:"正在听…松开停止", live:"正在听",
       placeholder:"输入文字…", send:"翻译", swap:"点击切换",
       clear:"清除对话", clearConfirm:"再点一次确认清除",
       autoSpeak:"自动播放语音", stopSound:"停止声音", speak:"播放",
       copy:"复制", copied:"已复制 ✓", retry:"重试",
       transcribing:"正在转文字…", speaking:"正在播放…", back:"← 返回",
       emptyTitle:"用语音对话",
-      emptyText:"点击下方大按钮说话 — 会立即翻译并朗读出来。",
+      emptyText:"按住下方大按钮说话 — 松开后会立即翻译并朗读出来。",
       step1:"选择语言", step2:"说话", step3:"聆听",
       noSpeech:"没有听到声音。请靠近手机、说清楚一点再试，或在下方输入文字。",
       recogFail:"语音识别失败。请检查麦克风权限和网络后重试，或在下方输入文字。",
@@ -1122,14 +1123,6 @@ function startListening(lang){
   recog.instance=r; recog.active=true; recog.lang=lang;
   recog.finalText=""; recog.interimText=""; recog.handled=false; recog.switchTo=null;
   recog.lastSpeechAt=Date.now(); recog.silenceDone=false;
-  if(recog.silenceTimer) clearInterval(recog.silenceTimer);
-  recog.silenceTimer=setInterval(function(){
-    if(recog.active && !recog.native && Date.now()-recog.lastSpeechAt>=7000){
-      recog.silenceDone=true;
-      clearInterval(recog.silenceTimer); recog.silenceTimer=null;
-      try{ recog.instance.stop(); }catch(e){}
-    }
-  },400);
   r.lang=LANG[lang].recog;
   r.interimResults=true;
   r.continuous=false;
@@ -1159,13 +1152,11 @@ function startListening(lang){
     }
   };
   r.onend=function(){
-    /* Segment ended but 7s silence not reached: keep listening. */
-    if(recog.active && !recog.silenceDone && !recog.switchTo &&
-       Date.now()-recog.lastSpeechAt<7000){
+    /* Segment ended but button still held: keep listening. */
+    if(recog.active && !recog.silenceDone && !recog.switchTo){
       if(recog.interimText){ recog.finalText=(recog.finalText+" "+recog.interimText).trim(); recog.interimText=""; }
       try{ r.start(); return; }catch(e){}
     }
-    if(recog.silenceTimer){ clearInterval(recog.silenceTimer); recog.silenceTimer=null; }
     var text=(recog.finalText.trim() || recog.interimText.trim());
     var wasLang=recog.lang, switchTo=recog.switchTo;
     recog.active=false; recog.instance=null; recog.native=false; recog.lang=null; recog.switchTo=null;
@@ -1187,8 +1178,29 @@ function startListening(lang){
     setTypeDirection(lang); typeInput.focus();
   }
 }
-micA.addEventListener("click",function(){ startListening(pair[0]); });
-micB.addEventListener("click",function(){ startListening(pair[1]); });
+/* Push-to-talk (user spec 2026-12-29): hold to record, release to
+   stop. Never stops while held. */
+function finishHold(lang){
+  if(!recog.active || recog.lang!==lang) return;
+  if(recog.native){ finishNativeListening(); }
+  else { recog.silenceDone=true; try{ recog.instance.stop(); }catch(e){} }
+}
+function bindMic(btn, getLang){
+  btn.addEventListener("pointerdown",function(ev){
+    ev.preventDefault();
+    try{ btn.setPointerCapture(ev.pointerId); }catch(e){}
+    startListening(getLang());
+  });
+  ["pointerup","pointercancel"].forEach(function(type){
+    btn.addEventListener(type,function(ev){
+      ev.preventDefault();
+      finishHold(getLang());
+    });
+  });
+  btn.addEventListener("contextmenu",function(ev){ ev.preventDefault(); });
+}
+bindMic(micA,function(){ return pair[0]; });
+bindMic(micB,function(){ return pair[1]; });
 
 /* ================= typed input ================= */
 function setTypeDirection(from){
