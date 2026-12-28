@@ -32,17 +32,6 @@ class MainActivity : Activity() {
     private var recogConsecutiveErrors = 0
     private var recogLastSpeechAt = 0L
 
-    // Mic closes only after a full 7 seconds of silence (user spec
-    // 2026-12-29, all three languages, never less).
-    private val silenceChecker = object : Runnable {
-        override fun run() {
-            if (recogUserStopped) return
-            val silentFor = android.os.SystemClock.elapsedRealtime() - recogLastSpeechAt
-            if (silentFor >= 7000L) {
-                stopSpeech()
-            } else {
-                mainHandler.postDelayed(this, 400)
-            }
         }
     }
     private var tts: TextToSpeech? = null
@@ -398,8 +387,6 @@ class MainActivity : Activity() {
             )
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
         }
-        mainHandler.removeCallbacks(silenceChecker)
-        mainHandler.postDelayed(silenceChecker, 400)
         try {
             recognizer.startListening(intent)
         } catch (e: Exception) {
