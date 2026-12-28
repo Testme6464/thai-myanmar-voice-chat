@@ -31,9 +31,6 @@ class MainActivity : Activity() {
     private var recogLastPartial = ""
     private var recogConsecutiveErrors = 0
     private var recogLastSpeechAt = 0L
-
-        }
-    }
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pendingTtsText: String? = null
