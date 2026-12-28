@@ -27,6 +27,8 @@ class MainActivity : Activity() {
     private var speechRecognizer: SpeechRecognizer? = null
     private var pendingLang: String? = null
     private var recogUserStopped = false
+    private var recogAccumulated = ""
+    private var recogConsecutiveErrors = 0
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pendingTtsText: String? = null
@@ -253,13 +255,42 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun beginRecognition(lang: String, restarts: Int = 0) {
+    /**
+     * Manual-stop continuous listening (user request 2026-12-29):
+     * tap mic to start, tap again to stop. The recognizer itself ends
+     * sessions on silence (very fast for Thai on this phone), so each
+     * finished segment is accumulated and the mic quietly reopens
+     * until the user taps stop. Only then is the full text delivered.
+     */
+    private fun beginRecognition(lang: String) {
         recogUserStopped = false
+        recogAccumulated = ""
+        recogConsecutiveErrors = 0
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             jsError("ဒီဖုန်းမှာ အသံမှတ်စနစ် မရပါ။ စာရိုက်ပြီး သုံးပါ။")
             return
         }
-        // Destroy any previous recognizer so a busy one never blocks a new session.
+        startRecognizer(lang)
+    }
+
+    private fun joinSpeech(a: String, b: String?): String {
+        val t = b?.trim().orEmpty()
+        if (t.isEmpty()) return a
+        return if (a.isEmpty()) t else "$a $t"
+    }
+
+    private fun deliverAccumulated() {
+        val text = recogAccumulated.trim()
+        recogAccumulated = ""
+        if (text.isBlank()) {
+            jsError("အသံ မကြားရပါ။ ထပ်ပြောကြည့်ပါ။")
+        } else {
+            jsCall("__onSpeechResult", text)
+        }
+    }
+
+    private fun startRecognizer(lang: String) {
+        if (recogUserStopped) return
         destroyRecognizer()
         val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
         speechRecognizer = recognizer
@@ -274,32 +305,45 @@ class MainActivity : Activity() {
             override fun onPartialResults(partialResults: Bundle?) {
                 val text = firstResult(partialResults)
                 if (!text.isNullOrBlank()) {
-                    jsCall("__onSpeechPartial", text)
+                    recogConsecutiveErrors = 0
+                    jsCall("__onSpeechPartial", joinSpeech(recogAccumulated, text))
                 }
             }
 
             override fun onResults(results: Bundle?) {
-                val text = firstResult(results)
+                recogAccumulated = joinSpeech(recogAccumulated, firstResult(results))
+                recogConsecutiveErrors = 0
                 destroyRecognizer()
-                if (text.isNullOrBlank()) {
-                    jsError("အသံ မကြားရပါ။ ထပ်ပြောကြည့်ပါ။")
+                if (recogUserStopped) {
+                    deliverAccumulated()
                 } else {
-                    jsCall("__onSpeechResult", text)
+                    if (recogAccumulated.isNotBlank()) {
+                        jsCall("__onSpeechPartial", recogAccumulated)
+                    }
+                    mainHandler.postDelayed({
+                        if (!recogUserStopped) startRecognizer(lang)
+                    }, 250)
                 }
             }
 
             override fun onError(error: Int) {
                 destroyRecognizer()
-                // Thai endpointing cuts in very fast on this phone: if the
-                // recognizer gave up hearing nothing and the user did not
-                // tap stop, quietly reopen the mic instead of erroring.
-                if (!recogUserStopped && restarts < 2 &&
-                    (error == SpeechRecognizer.ERROR_NO_MATCH ||
-                     error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
-                ) {
+                if (recogUserStopped) {
+                    deliverAccumulated()
+                    return
+                }
+                val recoverable =
+                    error == SpeechRecognizer.ERROR_NO_MATCH ||
+                    error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+                    error == SpeechRecognizer.ERROR_NETWORK ||
+                    error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
+                    error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                    error == SpeechRecognizer.ERROR_AUDIO
+                if (recoverable && recogConsecutiveErrors < 30) {
+                    recogConsecutiveErrors++
                     mainHandler.postDelayed({
-                        if (!recogUserStopped) beginRecognition(lang, restarts + 1)
-                    }, 350)
+                        if (!recogUserStopped) startRecognizer(lang)
+                    }, 400)
                 } else {
                     jsError(errorMessage(error))
                 }
@@ -314,8 +358,6 @@ class MainActivity : Activity() {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            // Longer silence tolerance so the mic does not close after a
-            // brief pause (reported for Thai, 2026-12-28).
             putExtra(
                 RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
                 4000L
@@ -334,7 +376,14 @@ class MainActivity : Activity() {
             recognizer.startListening(intent)
         } catch (e: Exception) {
             destroyRecognizer()
-            jsError("အသံမှတ်စနစ် စလို့ မရပါ။ ထပ်နှိပ်ကြည့်ပါ။")
+            if (!recogUserStopped && recogConsecutiveErrors < 30) {
+                recogConsecutiveErrors++
+                mainHandler.postDelayed({
+                    if (!recogUserStopped) startRecognizer(lang)
+                }, 600)
+            } else {
+                jsError("အသံမှတ်စနစ် စလို့ မရပါ။ ထပ်နှိပ်ကြည့်ပါ။")
+            }
         }
     }
 
@@ -372,20 +421,28 @@ class MainActivity : Activity() {
      */
     private fun stopSpeech() {
         recogUserStopped = true
-        val recognizer = speechRecognizer ?: return
+        val recognizer = speechRecognizer
+        if (recognizer == null) {
+            deliverAccumulated()
+            return
+        }
         try {
             recognizer.stopListening()
         } catch (e: Exception) {
-            // Already stopped; the delayed destroy below cleans up.
+            // Already stopped; the delayed deliver below cleans up.
         }
         mainHandler.postDelayed({
-            if (speechRecognizer === recognizer) destroyRecognizer()
-        }, 4000)
+            if (speechRecognizer === recognizer) {
+                destroyRecognizer()
+                deliverAccumulated()
+            }
+        }, 2500)
     }
 
     /** Immediate teardown for pause/destroy/switching sessions. */
     private fun cancelSpeech() {
         recogUserStopped = true
+        recogAccumulated = ""
         mainHandler.removeCallbacksAndMessages(null)
         destroyRecognizer()
     }
