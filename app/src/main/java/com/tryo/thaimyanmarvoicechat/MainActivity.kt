@@ -3,7 +3,9 @@ package com.tryo.thaimyanmarvoicechat
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.Context
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -31,6 +33,22 @@ class MainActivity : Activity() {
     private var recogLastPartial = ""
     private var recogConsecutiveErrors = 0
     private var recogLastSpeechAt = 0L
+    private var beepMuted = false
+
+    // The recognizer beeps on every segment restart; while the button
+    // is held that becomes constant beeping (reported 2026-12-29).
+    private fun setBeepMuted(mute: Boolean) {
+        if (beepMuted == mute) return
+        beepMuted = mute
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val dir = if (mute) AudioManager.ADJUST_MUTE else AudioManager.ADJUST_UNMUTE
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, 0)
+            am.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, dir, 0)
+        } catch (e: Exception) {
+            // Beep may remain; recognition still works.
+        }
+    }
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pendingTtsText: String? = null
@@ -290,6 +308,7 @@ class MainActivity : Activity() {
             recogLastPartial.trim() else recogAccumulated.trim()
         recogAccumulated = ""
         recogLastPartial = ""
+        setBeepMuted(false)
         jsCall("__onSpeechResult", text)
     }
 
@@ -334,7 +353,7 @@ class MainActivity : Activity() {
                     }
                     mainHandler.postDelayed({
                         if (!recogUserStopped) startRecognizer(lang)
-                    }, 250)
+                    }, 350)
                 }
             }
 
@@ -355,8 +374,9 @@ class MainActivity : Activity() {
                     recogConsecutiveErrors++
                     mainHandler.postDelayed({
                         if (!recogUserStopped) startRecognizer(lang)
-                    }, 400)
+                    }, if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1000 else 700)
                 } else {
+                    setBeepMuted(false)
                     jsError(errorMessage(error))
                 }
             }
@@ -370,20 +390,9 @@ class MainActivity : Activity() {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(
-                RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
-                7000L
-            )
-            putExtra(
-                RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
-                7000L
-            )
-            putExtra(
-                RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,
-                7000L
-            )
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
         }
+        setBeepMuted(true)
         try {
             recognizer.startListening(intent)
         } catch (e: Exception) {
@@ -454,6 +463,7 @@ class MainActivity : Activity() {
     /** Immediate teardown for pause/destroy/switching sessions. */
     private fun cancelSpeech() {
         recogUserStopped = true
+        setBeepMuted(false)
         recogAccumulated = ""
         recogLastPartial = ""
         mainHandler.removeCallbacksAndMessages(null)
