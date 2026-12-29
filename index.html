@@ -169,11 +169,11 @@
   }
   .dock-inner{width:100%;max-width:880px;margin:0 auto}
   .live{
-    display:none;margin-bottom:10px;padding:10px 14px;border-radius:14px;
+    display:block;visibility:hidden;margin-bottom:10px;padding:10px 14px;border-radius:14px;
     background:var(--surface2);border:1px solid var(--line);font-size:17px;min-height:48px;
     width:100%;max-width:100%;overflow-wrap:anywhere;word-break:break-word;
   }
-  .live.on{display:block}
+  .live.on{visibility:visible}
   .live .live-who{font-size:12.5px;font-weight:700;text-transform:uppercase;display:block}
   .live.my .live-who{color:var(--my)} .live.th .live-who{color:var(--th)} .live.zh .live-who{color:var(--zh)}
   .type-row{display:flex;gap:8px;margin-bottom:10px;width:100%;max-width:100%;min-width:0}
@@ -208,7 +208,7 @@
   .mic-my{background:linear-gradient(150deg,#d97706,#92400e)}
   .mic-th{background:linear-gradient(150deg,#4f46e5,#2e2a8f)}
   .mic-zh{background:linear-gradient(150deg,#dc2626,#991b1b)}
-  .mic:active{transform:scale(.98)}
+  .mic:active{filter:brightness(1.15)}
   .mic.listening{animation:micpulse 1.1s infinite;outline:4px solid var(--danger);outline-offset:-4px}
   @keyframes micpulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.3)}}
   .mic[disabled]{opacity:.55}
